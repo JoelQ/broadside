@@ -4,7 +4,7 @@
 // whenever a battery is loaded, until the odds reach ODDS (default 1.25) or the grape is gone; then she boards. The
 // defender sails straight on at 6 knots and never fires back. So this measures the rules alone:
 // how many rounds and seconds it takes, and who wins on deck. How risky it is to get there is for the boarding
-// matrix (boarding.mjs) and for a person to judge.
+// matrix (matrix.mjs, its capture table) and for a person to judge.
 //   DIALS='{"AMMO.grape.kills":{"mul":2}}' tries other numbers; GRAPE=<n> is the grape aboard (default 40); HANDS=<n>
 //   caps the attacker's crew (default 150, the most a fleet ever has); ODDS=<x> is when she boards.
 // Each cell: captured % / grape rounds fired / seconds to board / her crew left when we boarded / ours after the fight.

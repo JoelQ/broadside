@@ -3,7 +3,7 @@
 // no browser. SRC=<checkout> (or opts.src) plays another checkout's src/ the same way, with this checkout's harness.
 // With a dist (a built page, say of a version from before tools/sim) it plays that build in headless Chromium
 // instead, which needs Playwright; BROWSER=1 does the same with dist/index.html.
-// A cell is a skirmish fight ({ ship, fit, level, plan }) or a campaign leg
+// A cell is a campaign leg
 // ({ mission, leg, hull, route }), a whole mission ({ mission, routes }) or one hull against another
 // ({ duel: true, a, b, route }) or a fight a person recorded ({ rec }); see harness.js.
 //   play(cells, runs, { seed, dist, workers, story }) -> results[i] = the runs of cells[i], in order of k
@@ -24,9 +24,7 @@ const job = (c, seed, opts) => (c.rec
   ? { kind: 'replay', cfg: JSON.parse(JSON.stringify({ rec: c.rec, dials: c.dials, story: !!opts.story })) }
   : c.duel
   ? { kind: 'duel', cfg: JSON.parse(JSON.stringify({ ...c, seed, story: !!opts.story })) }
-  : c.mission
-  ? { kind: c.routes ? 'cruise' : 'leg', cfg: JSON.parse(JSON.stringify({ ...c, seed, story: !!opts.story })) }
-  : { kind: 'fight', cfg: JSON.parse(JSON.stringify({ ship: c.ship, fit: c.fit, level: c.level, plan: c.plan, stock: c.stock, maxT: c.maxT, dials: c.dials, story: !!opts.story, seed })) });
+  : { kind: c.routes ? 'cruise' : 'leg', cfg: JSON.parse(JSON.stringify({ ...c, seed, story: !!opts.story })) });
 const lite = (res, opts) => { if (opts.story === 'lite' && res.story) delete res.story.samples; return res; }; // the summary without the second-by-second record
 
 export async function play(cells, runs, opts = {}) {
