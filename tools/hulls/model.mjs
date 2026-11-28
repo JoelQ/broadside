@@ -1,0 +1,133 @@
+// The hull model: every ship is the brig with her guns and crew pushed one way or the other, and her rig.
+// Guns and crew decide her mass (guns weigh more than men); mass decides the size stats; rig decides the wind stats.
+// This reads the hull numbers in src/fleet.js, fits the model to the ships inside it, and shows how far each stat
+// sits from what the model predicts. Nothing in the game changes. See tools/hulls/README.md.
+//
+//   node tools/hulls/model.mjs              # tables on the terminal, chart and data in out/hulls/
+//   node tools/hulls/model.mjs --out <dir>
+//   SRC=<checkout> node tools/hulls/model.mjs   # another version's src/
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const args = process.argv.slice(2);
+const outDir = resolve(args.includes('--out') ? args[args.indexOf('--out') + 1] : 'out/hulls');
+const src = resolve(process.env.SRC ? join(process.env.SRC, 'src') : 'src');
+const { HULLS } = await import(pathToFileURL(join(src, 'fleet.js')));
+const { CAL, massOf } = await import(pathToFileURL(join(src, 'ship.js')));
+
+// Where each hull stands in the model. 'boss' ships are fitted against the line but left out of the fit:
+// the boss is allowed to be off it, and the tool says by how much. 'outside' ships break the rules the model
+// rests on (oars), so they are shown but not judged.
+const ROLE = { brig: 'baseline', sloop: 'model', xebec: 'model', merchantman: 'model', flagship: 'boss', galley: 'outside', galliot: 'outside' };
+const OFF = 0.1; // a stat more than this far (as a share) from the model's prediction is flagged
+
+const B = HULLS.brig;
+const broadside = (h) => h.guns * CAL[h.cal ?? 1].dmg + (h.bow ? h.bow.n * CAL[h.bow.cal ?? h.cal ?? 1].dmg : 0);
+const rigOf = (h) => h.rig || 'square';
+const ships = Object.entries(HULLS).map(([id, h]) => ({
+  id, name: h.cls, role: ROLE[id] || 'model', rig: rigOf(h),
+  guns: broadside(h) / broadside(B), crew: h.crew / B.crew, mass: massOf(h) / massOf(B),
+  stat: { speed: h.speed / B.speed, turn: h.turn / B.turn, hull: h.hull / B.hull, draft: h.D / B.D },
+  wind: { point: h.point || 0, windage: h.windage ?? 1, grip: h.grip ?? 1 },
+}));
+const fitted = ships.filter((s) => s.role === 'model' || s.role === 'baseline');
+
+// Mass = 1 + a (guns - 1) + c (crew - 1), least squares through the brig.
+function fitMass(list) {
+  let gg = 0, cc = 0, gc = 0, gm = 0, cm = 0;
+  for (const s of list) { const g = s.guns - 1, c = s.crew - 1, m = s.mass - 1; gg += g * g; cc += c * c; gc += g * c; gm += g * m; cm += c * m; }
+  const det = gg * cc - gc * gc;
+  return { a: (gm * cc - cm * gc) / det, c: (cm * gg - gm * gc) / det };
+}
+// A size stat = mass ** e, a power law through the brig, least squares in logs.
+function fitPower(list, key) {
+  let xx = 0, xy = 0;
+  for (const s of list) { const x = Math.log(s.mass), y = Math.log(s.stat[key]); xx += x * x; xy += x * y; }
+  return xy / xx;
+}
+const M = fitMass(fitted);
+const E = Object.fromEntries(Object.keys(ships[0].stat).map((k) => [k, fitPower(fitted, k)]));
+for (const s of ships) {
+  s.massModel = 1 + M.a * (s.guns - 1) + M.c * (s.crew - 1);
+  s.off = { mass: s.mass / s.massModel - 1 };
+  for (const k of Object.keys(E)) s.off[k] = s.stat[k] / s.mass ** E[k] - 1;
+}
+// Wind stats by rig: each ship against the average of the model ships with her rig (or of every ship with it).
+const rigs = [...new Set(ships.map((s) => s.rig))];
+const rigMean = {};
+for (const r of rigs) {
+  const pool = ships.filter((s) => s.rig === r && s.role !== 'outside');
+  const use = pool.length ? pool : ships.filter((s) => s.rig === r);
+  rigMean[r] = Object.fromEntries(Object.keys(ships[0].wind).map((k) => [k, use.reduce((t, s) => t + s.wind[k], 0) / use.length]));
+}
+
+// ---------- terminal ----------
+const pct = (x) => (x >= 0 ? '+' : '') + Math.round(x * 100) + '%';
+const flag = (x) => (Math.abs(x) > OFF ? '!' : ' ');
+const pad = (t, n) => String(t).padEnd(n);
+console.log(`Mass = 1 + ${M.a.toFixed(2)} x (guns - 1) + ${M.c.toFixed(2)} x (crew - 1): guns weigh ${(M.a / M.c).toFixed(1)}x as much as crew`);
+console.log(`Size stats against mass: ${Object.entries(E).map(([k, e]) => `${k} ~ mass^${e.toFixed(2)}`).join(', ')}`);
+console.log(`Fitted on ${fitted.map((s) => s.id).join(', ')}. Everything relative to the brig; ! = more than ${Math.round(OFF * 100)}% off the model.\n`);
+console.log(pad('hull', 13) + pad('role', 9) + pad('rig', 8) + pad('guns', 6) + pad('crew', 6) + pad('mass', 6) + pad('model', 7) + ['mass', ...Object.keys(E)].map((k) => pad(k, 8)).join(''));
+for (const s of ships) {
+  console.log(pad(s.id, 13) + pad(s.role, 9) + pad(s.rig, 8) + pad(s.guns.toFixed(2), 6) + pad(s.crew.toFixed(2), 6) + pad(s.mass.toFixed(2), 6) + pad(s.massModel.toFixed(2), 7) +
+    ['mass', ...Object.keys(E)].map((k) => pad(pct(s.off[k]) + flag(s.off[k]), 8)).join(''));
+}
+console.log('\nWind stats by rig (point = radians closer to the wind than a square rig):');
+for (const s of ships) console.log(pad(s.id, 13) + pad(s.rig, 8) + Object.entries(s.wind).map(([k, v]) => `${k} ${v.toFixed(2)} (rig ${rigMean[s.rig][k].toFixed(2)})`).join('   '));
+
+// ---------- page ----------
+const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const W = 760, H = 520, m = { l: 60, r: 30, t: 24, b: 50 };
+const gMax = Math.ceil(Math.max(...ships.map((s) => s.guns)) + 0.3), cMax = Math.ceil(Math.max(...ships.map((s) => s.crew)) + 0.3);
+const X = (g) => m.l + (g / gMax) * (W - m.l - m.r), Y = (c) => H - m.b - (c / cMax) * (H - m.t - m.b);
+const R = (mass) => 14 * mass;
+let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Hulls by guns and crew, circles sized by mass">`;
+for (let g = 0; g <= gMax; g++) svg += `<line x1="${X(g)}" y1="${m.t}" x2="${X(g)}" y2="${H - m.b}" class="grid"/><text x="${X(g)}" y="${H - m.b + 18}" text-anchor="middle">${g}</text>`;
+for (let c = 0; c <= cMax; c++) svg += `<line x1="${m.l}" y1="${Y(c)}" x2="${W - m.r}" y2="${Y(c)}" class="grid"/><text x="${m.l - 8}" y="${Y(c) + 4}" text-anchor="end">${c}</text>`;
+svg += `<text x="${(m.l + W - m.r) / 2}" y="${H - 10}" text-anchor="middle" class="ax">Guns: broadside weight, brig = 1</text>`;
+svg += `<text x="16" y="${(m.t + H - m.b) / 2}" text-anchor="middle" class="ax" transform="rotate(-90 16 ${(m.t + H - m.b) / 2})">Crew, brig = 1</text>`;
+for (const s of ships) {
+  const cx = X(s.guns), cy = Y(s.crew), cls = 'r-' + s.role;
+  svg += `<circle cx="${cx}" cy="${cy}" r="${R(s.massModel)}" class="model ${cls}"/>`;
+  svg += `<circle cx="${cx}" cy="${cy}" r="${R(s.mass)}" class="ship ${cls}"/>`;
+  const right = s.guns < gMax * 0.6;
+  svg += `<text x="${cx + (right ? 1 : -1) * (R(Math.max(s.mass, s.massModel)) + 6)}" y="${cy + 5}" text-anchor="${right ? 'start' : 'end'}" class="name ${cls}">${esc(s.name)}</text>`;
+}
+svg += '</svg>';
+const cell = (x) => `<td class="${Math.abs(x) > OFF ? 'off' : ''}">${pct(x)}</td>`;
+const rows = ships.map((s) => `<tr class="r-${s.role}"><td>${esc(s.name)}</td><td>${s.role}</td><td>${s.rig}</td><td>${s.guns.toFixed(2)}</td><td>${s.crew.toFixed(2)}</td><td>${s.mass.toFixed(2)}</td><td>${s.massModel.toFixed(2)}</td>${['mass', ...Object.keys(E)].map((k) => cell(s.off[k])).join('')}</tr>`).join('');
+const windRows = ships.map((s) => `<tr class="r-${s.role}"><td>${esc(s.name)}</td><td>${s.rig}</td>${Object.keys(s.wind).map((k) => `<td>${s.wind[k].toFixed(2)} <small>rig ${rigMean[s.rig][k].toFixed(2)}</small></td>`).join('')}</tr>`).join('');
+const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Hull model</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111);--ink:light-dark(#141414,#e8e8e8);--soft:light-dark(#666,#999);--rule:light-dark(#ddd,#333);--acc:light-dark(#c2185b,#ff6fa8)}
+body{margin:0;padding:24px max(4vw,16px);background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+h1{font-size:26px;margin:0 0 6px}p{max-width:75ch}
+svg{width:100%;max-width:${W}px;height:auto;display:block}
+svg text{font-size:12px;fill:var(--soft)}svg .ax{fill:var(--ink);font-weight:600}svg .name{fill:var(--ink);font-weight:700;font-size:13px}
+.grid{stroke:var(--rule)}.ship{fill:color-mix(in srgb,var(--ink) 12%,transparent);stroke:var(--ink);stroke-width:2}
+.model{fill:none;stroke:var(--acc);stroke-width:1.5;stroke-dasharray:5 4}
+.ship.r-baseline{stroke:var(--acc)}.ship.r-outside,.model.r-outside{opacity:.35}.name.r-outside{fill:var(--soft)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;margin:8px 0 24px}th,td{padding:6px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th:first-child,td:first-child,td:nth-child(2),td:nth-child(3){text-align:left}th{color:var(--soft);font-weight:600}
+td.off{color:var(--acc);font-weight:700}tr.r-outside td{color:var(--soft)}small{color:var(--soft)}
+</style></head><body>
+<h1>Hull model</h1>
+<p>Every ship is the brig with her guns and crew pushed, and her rig. Guns and crew decide her mass; mass decides speed, turning, hull and draft; rig decides how she sails to the wind.
+Fitted on the ${fitted.map((s) => esc(s.name.toLowerCase())).join(', ')}: <b>mass = 1 + ${M.a.toFixed(2)} &times; (guns &minus; 1) + ${M.c.toFixed(2)} &times; (crew &minus; 1)</b>, so guns weigh ${(M.a / M.c).toFixed(1)}&times; as much as crew.
+The great ship is the boss: judged against the line, not fitted to it. The galley and galliot get their way from oars and sit outside the model (greyed).</p>
+${svg}
+<p><small>Solid circle: her mass. Dashed ring: the mass her guns and crew predict. A solid circle inside its ring is lighter than she should be.</small></p>
+<h2>Off the line</h2>
+<p>How far each stat sits from what the model predicts, as a share. Size stats are predicted from her actual mass: ${Object.entries(E).map(([k, e]) => `${k} &sim; mass<sup>${e.toFixed(2)}</sup>`).join(', ')}. Highlighted: more than ${Math.round(OFF * 100)}% off.</p>
+<div class="scroll"><table><thead><tr><th>Hull</th><th>Role</th><th>Rig</th><th>Guns</th><th>Crew</th><th>Mass</th><th>Model</th><th>Mass</th>${Object.keys(E).map((k) => `<th>${k}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+<h2>Wind stats by rig</h2>
+<p>Each ship's value beside the average for her rig among the ships in the model. Point is how much closer to the wind (radians) she sails than a square rig.</p>
+<div class="scroll"><table><thead><tr><th>Hull</th><th>Rig</th>${Object.keys(ships[0].wind).map((k) => `<th>${k}</th>`).join('')}</tr></thead><tbody>${windRows}</tbody></table></div>
+</body></html>`;
+mkdirSync(outDir, { recursive: true });
+writeFileSync(join(outDir, 'index.html'), html);
+writeFileSync(join(outDir, 'data.json'), JSON.stringify({ mass: M, power: E, off: OFF, rigMean, ships }, null, 1));
+console.log(`\n${join(outDir, 'index.html')}`);
