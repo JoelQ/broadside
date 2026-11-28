@@ -13,7 +13,15 @@ Checks the hull numbers in `src/fleet.js` against one simple model of what a shi
 node tools/hulls/model.mjs                  # tables on the terminal, chart and data in out/hulls/
 node tools/hulls/model.mjs --out <dir>
 SRC=<checkout> node tools/hulls/model.mjs   # another version's src/
+node tools/hulls/model.mjs --ratio 2        # guns cost twice as much mass as crew, instead of fitting it
+node tools/hulls/model.mjs --ratios 1,2,4   # the ratios compared in the sweep table
 ```
+
+**The ratio** (how much more mass guns cost than crew) is the model's one design choice. By default the tool fits
+it to today's numbers, which describes them but doesn't say they are right. `--ratio` sets it instead, and only
+the overall scale is fitted. Every run also prints a sweep: each ship's predicted mass at several ratios, with
+the ratio also given as how many men one medium gun weighs as much as. A higher ratio makes crew cheap, so
+boarders stay light and shooters pay more.
 
 It fits `a`, `c` and the powers to the ships inside the model (sloop, brig, xebec, merchantman), then shows
 how far every ship's stats sit from what the model predicts. More than 10% off is flagged. The great ship is the

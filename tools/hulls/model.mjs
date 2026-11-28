@@ -5,6 +5,8 @@
 //
 //   node tools/hulls/model.mjs              # tables on the terminal, chart and data in out/hulls/
 //   node tools/hulls/model.mjs --out <dir>
+//   node tools/hulls/model.mjs --ratio 2      # guns cost twice as much mass as crew, instead of fitting it
+//   node tools/hulls/model.mjs --ratios 1,1.5,2,3   # the ratios compared in the sweep table
 //   SRC=<checkout> node tools/hulls/model.mjs   # another version's src/
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -13,6 +15,9 @@ import { pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
 const outDir = resolve(args.includes('--out') ? args[args.indexOf('--out') + 1] : 'out/hulls');
+const opt = (k) => (args.includes(k) ? args[args.indexOf(k) + 1] : null);
+const RATIO = opt('--ratio') ? Number(opt('--ratio')) : null; // mass cost of guns against crew; null = fit it to today's numbers
+const RATIOS = (opt('--ratios') || '1,1.5,2,3').split(',').map(Number);
 const src = resolve(process.env.SRC ? join(process.env.SRC, 'src') : 'src');
 const { HULLS } = await import(pathToFileURL(join(src, 'fleet.js')));
 const { CAL, massOf } = await import(pathToFileURL(join(src, 'ship.js')));
@@ -47,7 +52,17 @@ function fitPower(list, key) {
   for (const s of list) { const x = Math.log(s.mass), y = Math.log(s.stat[key]); xx += x * x; xy += x * y; }
   return xy / xx;
 }
-const M = fitMass(fitted);
+// With the ratio fixed, only the scale is fitted: mass = 1 + k (r (guns - 1) + (crew - 1)).
+function fitScale(list, r) {
+  let xx = 0, xy = 0;
+  for (const s of list) { const x = r * (s.guns - 1) + (s.crew - 1); xx += x * x; xy += x * (s.mass - 1); }
+  const k = xy / xx;
+  return { a: k * r, c: k };
+}
+const FIT = fitMass(fitted);
+const M = RATIO ? fitScale(fitted, RATIO) : FIT;
+const menPerGun = (r) => (r * B.crew) / (2 * B.guns); // one medium gun costs the mass of this many men (a brig has guns a side, both sides)
+const sweep = RATIOS.map((r) => { const f = fitScale(fitted, r); return { r, men: menPerGun(r), ...f, mass: Object.fromEntries(ships.map((s) => [s.id, 1 + f.a * (s.guns - 1) + f.c * (s.crew - 1)])) }; });
 const E = Object.fromEntries(Object.keys(ships[0].stat).map((k) => [k, fitPower(fitted, k)]));
 for (const s of ships) {
   s.massModel = 1 + M.a * (s.guns - 1) + M.c * (s.crew - 1);
@@ -67,7 +82,8 @@ for (const r of rigs) {
 const pct = (x) => (x >= 0 ? '+' : '') + Math.round(x * 100) + '%';
 const flag = (x) => (Math.abs(x) > OFF ? '!' : ' ');
 const pad = (t, n) => String(t).padEnd(n);
-console.log(`Mass = 1 + ${M.a.toFixed(2)} x (guns - 1) + ${M.c.toFixed(2)} x (crew - 1): guns weigh ${(M.a / M.c).toFixed(1)}x as much as crew`);
+const how = RATIO ? `ratio set to ${RATIO}` : 'ratio fitted to today\'s numbers (a description, not a target)';
+console.log(`Mass = 1 + ${M.a.toFixed(2)} x (guns - 1) + ${M.c.toFixed(2)} x (crew - 1): guns cost ${(M.a / M.c).toFixed(1)}x as much as crew, one medium gun = ${menPerGun(M.a / M.c).toFixed(0)} men (${how})`);
 console.log(`Size stats against mass: ${Object.entries(E).map(([k, e]) => `${k} ~ mass^${e.toFixed(2)}`).join(', ')}`);
 console.log(`Fitted on ${fitted.map((s) => s.id).join(', ')}. Everything relative to the brig; ! = more than ${Math.round(OFF * 100)}% off the model.\n`);
 console.log(pad('hull', 13) + pad('role', 9) + pad('rig', 8) + pad('guns', 6) + pad('crew', 6) + pad('mass', 6) + pad('model', 7) + ['mass', ...Object.keys(E)].map((k) => pad(k, 8)).join(''));
@@ -75,6 +91,9 @@ for (const s of ships) {
   console.log(pad(s.id, 13) + pad(s.role, 9) + pad(s.rig, 8) + pad(s.guns.toFixed(2), 6) + pad(s.crew.toFixed(2), 6) + pad(s.mass.toFixed(2), 6) + pad(s.massModel.toFixed(2), 7) +
     ['mass', ...Object.keys(E)].map((k) => pad(pct(s.off[k]) + flag(s.off[k]), 8)).join(''));
 }
+console.log('\nPredicted mass at each ratio (actual mass in brackets):');
+console.log(pad('ratio', 7) + pad('men/gun', 9) + ships.map((s) => pad(s.id, 13)).join(''));
+for (const w of sweep) console.log(pad(w.r, 7) + pad(w.men.toFixed(0), 9) + ships.map((s) => pad(`${w.mass[s.id].toFixed(2)} (${s.mass.toFixed(2)})`, 13)).join(''));
 console.log('\nWind stats by rig (point = radians closer to the wind than a square rig):');
 for (const s of ships) console.log(pad(s.id, 13) + pad(s.rig, 8) + Object.entries(s.wind).map(([k, v]) => `${k} ${v.toFixed(2)} (rig ${rigMean[s.rig][k].toFixed(2)})`).join('   '));
 
@@ -116,18 +135,22 @@ td.off{color:var(--acc);font-weight:700}tr.r-outside td{color:var(--soft)}small{
 </style></head><body>
 <h1>Hull model</h1>
 <p>Every ship is the brig with her guns and crew pushed, and her rig. Guns and crew decide her mass; mass decides speed, turning, hull and draft; rig decides how she sails to the wind.
-Fitted on the ${fitted.map((s) => esc(s.name.toLowerCase())).join(', ')}: <b>mass = 1 + ${M.a.toFixed(2)} &times; (guns &minus; 1) + ${M.c.toFixed(2)} &times; (crew &minus; 1)</b>, so guns weigh ${(M.a / M.c).toFixed(1)}&times; as much as crew.
+Fitted on the ${fitted.map((s) => esc(s.name.toLowerCase())).join(', ')}: <b>mass = 1 + ${M.a.toFixed(2)} &times; (guns &minus; 1) + ${M.c.toFixed(2)} &times; (crew &minus; 1)</b>, so guns cost ${(M.a / M.c).toFixed(1)}&times; as much mass as crew: one medium gun costs as much as ${menPerGun(M.a / M.c).toFixed(0)} men.
+${RATIO ? `That ratio was set (<code>--ratio ${RATIO}</code>); only the scale was fitted.` : 'That ratio is fitted to today&rsquo;s numbers: a description of them, not a target. Set one with <code>--ratio</code>.'}
 The great ship is the boss: judged against the line, not fitted to it. The galley and galliot get their way from oars and sit outside the model (greyed).</p>
 ${svg}
 <p><small>Solid circle: her mass. Dashed ring: the mass her guns and crew predict. A solid circle inside its ring is lighter than she should be.</small></p>
 <h2>Off the line</h2>
 <p>How far each stat sits from what the model predicts, as a share. Size stats are predicted from her actual mass: ${Object.entries(E).map(([k, e]) => `${k} &sim; mass<sup>${e.toFixed(2)}</sup>`).join(', ')}. Highlighted: more than ${Math.round(OFF * 100)}% off.</p>
 <div class="scroll"><table><thead><tr><th>Hull</th><th>Role</th><th>Rig</th><th>Guns</th><th>Crew</th><th>Mass</th><th>Model</th><th>Mass</th>${Object.keys(E).map((k) => `<th>${k}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+<h2>The ratio</h2>
+<p>How heavy each ship should be if guns cost this many times as much mass as crew (the scale fitted at each ratio). Actual mass in the last row. A higher ratio makes crew cheap: boarders stay light and shooters pay more.</p>
+<div class="scroll"><table><thead><tr><th>Guns cost</th><th>One gun =</th>${ships.map((s) => `<th>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>${sweep.map((w) => `<tr><td>${w.r}&times; crew</td><td>${w.men.toFixed(0)} men</td>${ships.map((s) => `<td>${w.mass[s.id].toFixed(2)}</td>`).join('')}</tr>`).join('')}<tr><td>actual</td><td></td>${ships.map((s) => `<td><b>${s.mass.toFixed(2)}</b></td>`).join('')}</tr></tbody></table></div>
 <h2>Wind stats by rig</h2>
 <p>Each ship's value beside the average for her rig among the ships in the model. Point is how much closer to the wind (radians) she sails than a square rig.</p>
 <div class="scroll"><table><thead><tr><th>Hull</th><th>Rig</th>${Object.keys(ships[0].wind).map((k) => `<th>${k}</th>`).join('')}</tr></thead><tbody>${windRows}</tbody></table></div>
 </body></html>`;
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, 'index.html'), html);
-writeFileSync(join(outDir, 'data.json'), JSON.stringify({ mass: M, power: E, off: OFF, rigMean, ships }, null, 1));
+writeFileSync(join(outDir, 'data.json'), JSON.stringify({ mass: M, ratio: RATIO, fitted: FIT, sweep, power: E, off: OFF, rigMean, ships }, null, 1));
 console.log(`\n${join(outDir, 'index.html')}`);
