@@ -347,7 +347,7 @@ const flagDuel = (attacker) => ({
       player: { x: -40, z: -440, h: 0, speed: 6 },
       ships: [
         { id: 'flag', spec: shipSpec('flagship', c.foe, c.names.flag, 'line'), side: 1, x: 60, z: -20, h: PI, o: { crew: 0.7, hull: 0.65 } },
-        koules(c, !attacker, attacker ? { hull: 0.6, crew: 0.6 } : { hull: 0.35, crew: 0.4 }),
+        koules(c, !attacker, attacker ? { hull: 0.6, crew: 0.6, guns: 0.5 } : { hull: 0.35, crew: 0.4 }), // half its guns dismounted in the fight for the harbour (story.js)
       ],
       objective: attacker ? 'Their flagship stands between you and the harbour mouth. Finish her, and mind the sea fortress' : 'Their commander is coming in for the harbour mouth. Finish his flagship under what is left of the sea fortress’s guns',
       tip: attacker ? 'The sea fortress’s arc is drawn on the water. Fight her outside it if you can.' : 'The sea fortress still has a few guns. Draw him under them.',

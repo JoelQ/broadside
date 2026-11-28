@@ -99,6 +99,15 @@ export class FX {
     for (let i = 0; i < 4; i++) this.soft.spawn(p.x, p.y, p.z, R(2), 1 + Math.random(), R(2), 0.3, 0.27, 0.24, 0.5, 2.5, 1.6, 3, -0.5, 1);
     this.glow.spawn(p.x, p.y, p.z, 0, 0, 0, 1, 0.7, 0.35, 0.9, 4, 0.1, 10);
   }
+  // a ball into masonry: chips of stone and a cloud of grey dust
+  stone(p, n = 10) {
+    for (let i = 0; i < n; i++) {
+      const c = 0.55 + Math.random() * 0.25;
+      this.soft.spawn(p.x, p.y, p.z, R(7), 2 + Math.random() * 7, R(7), c, c * 0.95, c * 0.82, 1, 0.35 + Math.random() * 0.4, 1 + Math.random() * 0.6, 0, 26, 0.3);
+    }
+    for (let i = 0; i < 6; i++) this.soft.spawn(p.x, p.y, p.z, R(2.5), 0.6 + Math.random(), R(2.5), 0.72, 0.68, 0.6, 0.6, 3.2, 2.2, 3.5, -0.3, 1);
+    this.glow.spawn(p.x, p.y, p.z, 0, 0, 0, 1, 0.75, 0.45, 0.7, 3, 0.08, 8);
+  }
   canvas(p, col) {
     for (let i = 0; i < 9; i++) this.soft.spawn(p.x, p.y, p.z, R(6), R(4), R(6), col.r, col.g, col.b, 0.95, 0.7 + Math.random() * 0.6, 1.4 + Math.random(), 0, 5, 1.2);
   }
