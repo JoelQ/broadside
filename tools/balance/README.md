@@ -2,29 +2,28 @@
 
 Plays whole fights with nothing drawn, to answer balance questions with numbers.
 
-A scripted captain takes the player's helm against the game's own pirate AI. A captain is a way of
-moving (`duel`, `kite`, `hug` the stern, `close` to board), a shot policy (`round`, `chain`, `grape`,
-`fire`, `combo`) and a boarding policy (`never`, `rush`, `odds`). Any ownable ship, stock or fully
-fitted, against any of the five pirates.
+A scripted captain takes the player's helm against the game's own AI (or, in a duel, another scripted captain). A
+captain is a route of fight steps: a way of moving (`duel`, `kite`, `hug` the stern, `shadow`, `close` to board,
+`bow`), a shot policy (`round`, `chain`, `grape`, `fire`, `combo`) and a boarding policy (`never`, `rush`, `odds`).
+The stock captains are in `captains.mjs`.
 
 It runs the game's rules in plain Node, straight from `src/`, one worker thread per core (`tools/sim/`): no build
 and no browser. Run a jobs file:
 
 ```bash
-node tools/balance/run.mjs tools/balance/grid.mjs 6 /tmp/grid.json
+node tools/balance/run.mjs tools/balance/legs.mjs 4 /tmp/legs.json
 ```
 
 ```bash
-node tools/balance/report.mjs /tmp/grid.json
+node tools/balance/legreport.mjs /tmp/legs.json
 ```
 
-- `harness.js` runs on top of the game (in Node, or injected into a built page) and exposes `H.fight(cfg)`.
+- `harness.js` runs on top of the game (in Node, or injected into a built page) and exposes `H.leg`, `H.duel`,
+  `H.cruise` and `H.replay`.
 - `run.mjs` plays a list of fights across every core (`play.mjs`) and prints one line per cell.
-- `grid.mjs` is the full grid: every ship x stock/fitted x captain x pirate.
-- `report.mjs` prints win-rate tables, which victory types are reachable, what each shot type adds
-  over round shot, and what fittings add.
+- `legs.mjs` is the campaign grid (see Campaign legs below); `matrix.mjs` and `counter.mjs` play hulls one on one.
 
-About 40 skirmish fights or 9 campaign legs a second on 4 cores (a built page in Chromium managed about 2 legs a second). With 6 runs per cell each figure is rough (one fight is 17 points), so
+About 9 campaign legs or 80 duels a second on 4 cores (a built page in Chromium managed about 2 legs a second). With 6 runs per cell each figure is rough (one fight is 17 points), so
 confirm anything surprising with a focused jobs file at 20 runs per cell before changing numbers.
 The captains are competent, not clever: a result of 0% means "not with these captains", and a
 person may do better or worse.
@@ -48,9 +47,9 @@ differ in a few fights in a hundred depending on run order, so don't compare the
   and `compare.mjs` pairs them up:
 
 ```bash
-SEED=1000 node tools/balance/run.mjs tools/balance/grid.mjs 6 /tmp/before.json
+SEED=1000 node tools/balance/run.mjs tools/balance/legs.mjs 4 /tmp/before.json
 # change the rules
-SEED=1000 node tools/balance/run.mjs tools/balance/grid.mjs 6 /tmp/after.json
+SEED=1000 node tools/balance/run.mjs tools/balance/legs.mjs 4 /tmp/after.json
 node tools/balance/compare.mjs /tmp/before.json /tmp/after.json
 ```
 
@@ -75,22 +74,22 @@ with Node and a build with a build, as `checks.yml` does; never a Node run with 
 ## Trying other numbers without a rebuild
 
 The game puts its tuning tables on `G.dials` (`HANDLING`, `AMMO`, `CAL`, `SAILS`, `HULLS`, `GRADE`, `OFFICERS`, and the
-skirmish ships `PLAYER_SPEC`, `ENEMIES`, `KITS`). A cell's `dials` changes any number in them for that fight only,
+skirmish ladder's `PLAYER_SPEC`, `ENEMIES`, `KITS`). A cell's `dials` changes any number in them for that fight only,
 and everything is put back when it ends:
 
 ```js
-{ label: 'brig | duel grape | v xebec | grape x3', ..., dials: { 'AMMO.grape.kills': { mul: 3 } } }
+{ label: 'brig v xebec | prep | grape x3', duel: true, ..., dials: { 'AMMO.grape.kills': { mul: 3 } } }
 ```
 
 - A key is a path into `G.dials`: `'AMMO.grape.hull'`, `'HULLS.sloop.crew'`, `'AMMO.grape.kills.1'`.
 - `*` matches every key at that step: `'HULLS.*.crew'` is every campaign hull's crew.
 - A plain value replaces what was there. `{ mul: 1.2 }` or `{ add: -3 }` scales or shifts it (a list of numbers too).
 - A path that matches nothing stops the run with an error, so a typo can't quietly test the shipped numbers.
-- `DIALS='{"AMMO.chain.sail":3}'` on `run.mjs` or `replay.mjs` applies to every fight, under whatever a cell sets.
+- `DIALS='{"AMMO.chain.sail":3}'` on `run.mjs`, `replay.mjs`, `matrix.mjs` or `counter.mjs` applies to every fight, under whatever a cell sets.
 
 Seeds don't move, so a run with dials pairs up with one without in `compare.mjs`, fight by fight. Only numbers in
 those tables can be dialled: a loose constant such as `BELOW` has to move into one of them first. Hull numbers reach
-campaign fights through `HULLS`; skirmish fights (`grid.mjs`) take theirs from `PLAYER_SPEC` and `ENEMIES` instead.
+legs and duels through `HULLS`.
 
 ## Sweeping a number
 
@@ -101,7 +100,7 @@ LEGS='m2 brothers' node tools/balance/sweep.mjs tools/balance/legs.mjs 'AMMO.gra
 ```
 
 ```bash
-node tools/balance/sweep.mjs tools/balance/grid.mjs 'HULLS.*.crew=x0.8,x1,x1.2' 'AMMO.grape.hull=0.3,0.6,1' --only 'prep board'
+HULLS=sloop,xebec node tools/balance/sweep.mjs tools/balance/legs.mjs 'HULLS.*.crew=x0.8,x1,x1.2' 'AMMO.grape.hull=0.3,0.6,1' --only board
 ```
 
 - Values are a list (`0.1,0.2,0.4`), a range (`0.1:0.5:0.1`), multiples of the shipped number (`x0.5:x1.5:x0.25`,
@@ -125,8 +124,8 @@ it, the time each side had the other under its guns, and a one-line cause (`capt
 14%`). `story.mjs` turns a run's records into tables and pictures:
 
 ```bash
-STORY=1 SEED=1000 node tools/balance/run.mjs tools/balance/grid.mjs 6 /tmp/run.json
-node tools/balance/story.mjs /tmp/run.json --only 'prep board'
+STORY=1 SEED=1000 node tools/balance/run.mjs tools/balance/legs.mjs 4 /tmp/run.json
+node tools/balance/story.mjs /tmp/run.json --only brothers
 ```
 
 - **Wins decided by**: of the damage that decided each win (her crew for a capture, her hull for a sinking or a
@@ -146,7 +145,7 @@ node tools/balance/story.mjs /tmp/run.json --only 'prep board'
 ## Is each hull viable, and distinct? The hull matrix
 
 `matrix.mjs` plays every campaign hull against every other, one on one in open water (`H.duel`: Home waters with
-the pirate swapped for the defender, in good hands under the game's AI), with 17 captains: the plain plans (`guns`,
+the pirate swapped for the defender, in good hands under the game's AI), with 23 captains (`captains.mjs`): the plain plans (`guns`,
 `kite`, `hug`, `burn`, `prep` (chain and grape, board at 1.25 to 1), `hugBoard`, `rush`, and for galleys `bow`) and
 variants that keep off a stronger boarder (`wary`, `kiteWary`, `hugWary`, `prepWary`) or win the wind first
 (`weather`, `hugWeather`, `prepWeather`, `hugBoardWeather`, `bowWeather`).
@@ -172,7 +171,8 @@ It answers three questions:
   as defender. Hulls whose wins look much alike (fingerprint distance under 0.2) are flagged.
 
 Also a capture table (the best boarding captain's share of fights ended by taking her, and how often she was taken
-herself in the attempt). `out/matrix/index.html` draws it all (hover a cell for every captain's figure); `data.json`
+herself in the attempt): can each hull take each other in a real fight? For the boarding rules alone, with the
+seamanship taken out (how many grape rounds and seconds it takes), use `boardlab.mjs`. `out/matrix/index.html` draws it all (hover a cell for every captain's figure); `data.json`
 keeps every fight's seed and cause. `DIALS` and `SEED` work as with `run.mjs`. 20 fights per captain per pair by
 default (`--runs`), about 15,000 fights, a little over two minutes on 4 cores.
 
@@ -328,8 +328,6 @@ node tools/balance/legreport.mjs /tmp/legs.json
   `HULLS=sloop,brig`, `ROUTES=<regex>`; `FIT=1` fits every ship out fully.
 - `legreport.mjs` prints a table per leg and flags any leg that fewer than three kinds of ship, or
   fewer than three routes, can win; it also flags a route that always works.
-- `boarding.mjs [runs] [hulls]` puts every hull against every other, one on one in open water, and tries to
-  capture her: what share of fights end in a capture, a win by guns instead, or the attacker overrun.
 - How each hull sails on her own (tacks, turning circles, irons, leeway, chases) is `tools/handling/`, drawn as
   pictures with every hull's track laid over each other. The dials are `HANDLING` in `src/ship.js`.
 - `drive.mjs` runs a script against the built page with screenshots, for checking flow and looks.

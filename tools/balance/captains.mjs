@@ -22,6 +22,7 @@ export const CAPTAINS = {
   prepWeather: { k: 'v', board: true, play: 'cripple and board', route: step({ move: 'duel', ammo: 'combo', board: 'odds', windward: true }) },
   hugBoard: { k: 'b', board: true, play: 'cripple and board', route: step({ move: 'hug', ammo: 'combo', board: 'odds' }) },
   hugBoardWeather: { k: 'x', board: true, play: 'cripple and board', route: step({ move: 'hug', ammo: 'combo', board: 'odds', windward: true }) },
+  batter: { k: 'B', board: true, play: 'cripple and board', route: step({ move: 'duel', ammo: 'round', board: 'odds' }) }, // round shot wrecks her hull and a crew fights worse in a sinking ship, then board
   rush: { k: 'r', board: true, play: 'rush aboard', route: step({ move: 'duel', ammo: 'grape', board: 'rush' }) },
   bow: { k: 'o', oared: true, play: 'bow guns', route: step({ move: 'bow', ammo: 'round', rangeK: 0.3 }) }, // found by search.mjs
   bowWeather: { k: 'y', oared: true, play: 'bow guns', route: step({ move: 'bow', ammo: 'round', rangeK: 0.3, windward: true }) },
