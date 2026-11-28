@@ -54,12 +54,21 @@
     const start = new Map(G.ships.map((x) => [x, { hull: x.hull, sails: x.sails, crew: x.crew }]));
     let last = new Map(G.ships.map((x) => [x, { hull: x.hull, sails: x.sails, crew: x.crew }]));
     let hits = new Map(); // what this tick's hits explain of each ship's losses
+    const style = { rake: 0, hull: 0, range: 0, w: 0 };
     const arcs = { mine: 0, hers: 0, both: 0, neither: 0, boarding: 0 }, samples = [];
+    // after the first moment either side's guns bore: how long neither did (the approach is not dead time), and who held the weather gauge
+    let contact = null, idle = 0; const gauge = { mine: 0, hers: 0 };
     let lull = 0, longestLull = 0, t = 0, next = 0, was0 = G.state; // the state this tick began in
     G.onHit = (b, ship, hd, sd, kills) => {
       const h = hits.get(ship) || zero(); h.hull += hd; h.sails += sd; h.crew += kills; hits.set(ship, h);
       const book = b.owner === P ? dealt : ship === P ? taken : null;
       if (book) { const e = book[b.ammo]; e.hull += hd; e.sails += sd; e.crew += kills; }
+      if (book === dealt && !ship.spec.fixed) {
+        // how she fought: the share of hull damage done raking (end-on, as in hullHit), and the range her hits came from
+        const hv = Math.hypot(b.vel.x, b.vel.z) || 1, w = hd + sd + kills * 3;
+        if (Math.abs((b.vel.x * ship.fwdX + b.vel.z * ship.fwdZ) / hv) > 0.78) style.rake += hd;
+        style.hull += hd; style.w += w; style.range += w * Math.hypot(b.owner.pos.x - ship.pos.x, b.owner.pos.z - ship.pos.z);
+      }
     };
     return {
       tick(dt) {
@@ -80,6 +89,10 @@
         const hers = live.some((f) => f.sides && f.sides.some((sd) => G.api.inArc(f, sd, P, 1)));
         const k = G.state === 'boarding' ? 'boarding' : mine && hers ? 'both' : mine ? 'mine' : hers ? 'hers' : 'neither';
         arcs[k] += dt;
+        if (contact == null && k !== 'neither') contact = t;
+        if (contact != null && k === 'neither') idle += dt;
+        const g = G.api.nearest(P, live);
+        if (g && G.api.hasGauge) { if (G.api.hasGauge(P, g)) gauge.mine += dt; else if (G.api.hasGauge(g, P)) gauge.hers += dt; }
         lull = k === 'neither' ? lull + dt : 0; longestLull = Math.max(longestLull, lull);
         t += dt;
         if (t >= next) {
@@ -103,14 +116,14 @@
           : `${o}: ${won ? 'her' : 'our'} ${res} ${top.map(([c, v]) => `${c} ${Math.round(v * 100)}%`).join(', ') || '(no damage recorded)'}`;
         const T = t || 1;
         return { cause, decisive: res, dealt: round(dealt), taken: round(taken), share: { dealt: { hull: share(dealt, 'hull'), sails: share(dealt, 'sails'), crew: share(dealt, 'crew') }, taken: { hull: share(taken, 'hull'), sails: share(taken, 'sails'), crew: share(taken, 'crew') } },
-          arcs: Object.fromEntries(Object.entries(arcs).map(([k, v]) => [k, +(v / T).toFixed(2)])), longestLull: Math.round(longestLull), samples,
+          arcs: Object.fromEntries(Object.entries(arcs).map(([k, v]) => [k, +(v / T).toFixed(2)])), longestLull: Math.round(longestLull), contact: contact == null ? null : Math.round(contact), idle: +(idle / T).toFixed(2), gauge: { mine: +(gauge.mine / T).toFixed(2), hers: +(gauge.hers / T).toFixed(2) }, rake: style.hull > 0 ? +(style.rake / style.hull).toFixed(2) : null, hitRange: style.w > 0 ? Math.round(style.range / style.w) : null, samples,
           start: { me: start.get(P), foes: [...start].filter(([x]) => x.side !== P.side).map(([x, v]) => ({ id: x.id || x.spec.cls, ...v })) } };
       },
     };
   }
 
   // A captain is a way of moving, a shot policy and a boarding policy.
-  //   move:  duel (broadsides at half range) | kite (broadsides at long range) | hug (sit astern) | close (run alongside)
+  //   move:  duel (broadsides at half range) | kite (broadsides at long range) | hug (sit astern) | shadow (out of her loaded arcs) | close (run alongside) | bow
   //   ammo:  round | chain (until her sails are under 45%) | fire | grape (when close) | combo (chain, then fire, grape when close)
   //   board: never | rush | odds (once strength ratio reaches cfg.odds, default 1.25)
   // Every fight is seeded, so any result can be played again exactly: pass cfg.seed to replay one.
@@ -138,19 +151,63 @@
     me.input.turn = clamp(wrap(hd - me.heading) * 2.5, -1, 1);
   }
 
+  // stay out of her arcs: how a person sails a small ship against a big one. Every tick she tries 32 headings, looks a few
+  // seconds ahead (both ships held on course, her arcs widened for the turn she may make), and takes the one that
+  // brings her nearest a station off her stern without sailing into a loaded broadside in reach. A battery still
+  // reloading is no threat for as long as it has to go, so she can dart across it.
+  function shadow(me, foe, shot = 'round', dt = 0.05, mem = {}) {
+    const look = 3.5, v = Math.max(me.speed, 7), stand = Math.min(55, me.range(shot) * 0.7), back = foe.spec.L * 0.5 + stand;
+    const fx = foe.pos.x + foe.fwdX * foe.speed * look, fz = foe.pos.z + foe.fwdZ * foe.speed * look;
+    const tx = fx - foe.fwdX * back, tz = fz - foe.fwdZ * back, upwind = G.world.wind.dir + Math.PI, nogo = Math.max(0.2, 0.6 - (me.spec.point || 0)) + 0.12;
+    const swing = Math.min(0.6, (foe.spec.turn || 0.3) * look * 0.5);
+    const threat = (x, z) => {
+      let t = 0;
+      for (const side of foe.sides) {
+        if (!foe.bat[side]) continue;
+        const dx = x - fx, dz = z - fz, d = Math.hypot(dx, dz), off = Math.abs(wrap(Math.atan2(dx, dz) - (foe.heading + foe.bat[side].dir)));
+        const loaded = Math.max(0, 1 - (foe.reload[side] || 0) / (look + 1.5));
+        if (d < foe.range('round', side) * 1.15 && off < foe.bat[side].arc + swing) t += loaded * (1.2 - d / (foe.range('round', side) * 1.15));
+      }
+      return t;
+    };
+    let best = me.heading, bestS = Infinity;
+    for (let k = 0; k < 32; k++) {
+      const h = (k / 32) * Math.PI * 2;
+      if (Math.abs(wrap(h - upwind)) < nogo && !(me.spec.oars && me.oar)) continue;
+      const x = me.pos.x + Math.sin(h) * v * look, z = me.pos.z + Math.cos(h) * v * look;
+      const sc = Math.hypot(tx - x, tz - z) + threat(x, z) * 400 + threat((me.pos.x + x) / 2, (me.pos.z + z) / 2) * 250 + Math.abs(wrap(h - me.heading)) * 8 + (mem.h != null ? Math.abs(wrap(h - mem.h)) * 6 : 0);
+      if (sc < bestS) { bestS = sc; best = h; }
+    }
+    mem.h = best;
+    const near = Math.hypot(tx - me.pos.x, tz - me.pos.z) < 25 && threat(me.pos.x, me.pos.z) === 0;
+    me.sailLevel = near ? (me.speed > foe.speed + 2 ? 1 : 2) : 3;
+    me.input.turn = clamp(wrap(best - me.heading) * 2.5, -1, 1);
+  }
+
   // ---------- campaign legs ----------
   // A route is a list of steps, done in order:
   //   { go: [x, z] | 'zone:name', r }                 sail there (firing at whatever bears on the way)
   //   { kill: id | 'all', move, ammo, board, anchor }  fight that ship until she is out
-  // move: duel | kite | hug | close | bow.  anchor: true drops an anchor on a spring once in range.
+  // move: duel | kite | hug | shadow | close | bow.  anchor: true drops an anchor on a spring once in range.
+  // keepOff: true (or a distance) bears away from a stronger boarder inside 75 yd. windward: true beats up to a station
+  // upwind of her before fighting, whenever she holds the weather gauge.
   // range: the distance she keeps (yd), or rangeK: that as a share of her round-shot range.
   const fake = (x, z) => ({ pos: { x, z }, fwdX: 0, fwdZ: 0, speed: 0, crewR: 1, sailR: 1, fire: 0, exposed: 0, crew: 1, melee: 1, hullR: 1, active: false, isPlayer: false, spec: { L: 1, B: 1 }, stock: {} });
-  function routeBot(steps) {
-    const ai = G.newAI(), st = { i: 0, swap: 0 };
+  // until: { t, foeSails, foeCrew, foeHull, hull, crew } ends a fight step early, as soon as any of them is met (seconds
+  // on this step; her sails, crew or hull as a share at or under; yours likewise), and the next step takes over: an
+  // opener such as chain until her sails are down to 60%, then round shot.
+  const met = (u, me, foe, t) => (u.t != null && t >= u.t) || (foe && ((u.foeSails != null && foe.sailR <= u.foeSails) || (u.foeCrew != null && foe.crewR <= u.foeCrew) || (u.foeHull != null && foe.hullR <= u.foeHull))) || (u.hull != null && me.hullR <= u.hull) || (u.crew != null && me.crewR <= u.crew);
+  // own: she is the player's ship. Otherwise she is an enemy driven through the game's bot hook (ship.bot), and boards
+  // the way the game's AI does, by wanting to (her grapples catch only a slow player).
+  function routeBot(steps, own = true) {
+    let ai = own ? G.newAI() : null;
+    const st = { i: 0, swap: 0, t: 0 };
     return (me, _e, dt) => {
+      if (!ai) ai = me.ai;
       const S = G.sc.S, foes = G.api.foesOf(me);
       let step = steps[Math.min(st.i, steps.length - 1)];
-      const done = () => { st.i++; step = steps[Math.min(st.i, steps.length - 1)]; };
+      const done = () => { st.i++; st.t = 0; step = steps[Math.min(st.i, steps.length - 1)]; };
+      st.t += dt;
       // advance past finished steps
       for (let guard = 0; guard < 6 && st.i < steps.length; guard++) {
         if (step.go) {
@@ -160,6 +217,7 @@
         } else if (step.kill) {
           const t = step.kill === 'all' ? foes.find((o) => !o.spec.fixed) || foes[0] : S.by[step.kill];
           if (!t || t.out) { done(); continue; }
+          if (step.until && st.i < steps.length - 1 && met(step.until, me, t, st.t)) { done(); continue; }
         }
         break;
       }
@@ -178,7 +236,7 @@
       }
       const foe = step.kill === 'all' ? G.api.nearest(me, foes.filter((o) => !o.spec.fixed)) || G.api.nearest(me, foes) : S.by[step.kill];
       if (!foe) return;
-      G.api.setTarget(foe);
+      if (own) G.api.setTarget(foe); else me.target = foe;
       const d = G.api.reach(me, foe), sk = me.stock, a = step.ammo || 'round';
       let boardMode = step.board === 'rush' || (step.board === 'odds' && G.api.strength(me) / (G.api.strength(foe) || 1) >= (step.odds || 1.25));
       if (foe.spec.fixed && step.board !== 'rush') boardMode = step.board === 'odds' && G.api.strength(me) / (G.api.strength(foe) || 1) >= (step.odds || 1.25);
@@ -193,21 +251,47 @@
       if (want !== me.ammo && st.swap <= 0) { me.setAmmo(want); st.swap = 2.5; }
       const r = me.range('round');
       let move = boardMode ? (foe.speed > 6.5 && sk.chain > 0 ? 'duel' : 'close') : step.move || 'duel';
+      const keep = step.range || (step.rangeK ? r * step.rangeK : move === 'kite' ? r * 0.85 : move === 'close' ? 20 : move === 'bow' ? r * 0.7 : r * 0.5);
+      // keepOff: a ship that would lose a deck fight does not let a boarder come alongside: she bears away from her
+      if (step.keepOff && !boardMode && d < (step.keepOff === true ? 75 : step.keepOff) && G.api.strength(foe) > G.api.strength(me) * 0.9) {
+        const ax = me.pos.x - foe.pos.x, az = me.pos.z - foe.pos.z, al = Math.hypot(ax, az) || 1;
+        me.spec.ai = { range: 1, plan: 'none', manualAmmo: true, boarder: false, battleSail: false };
+        G.api.updateAI(ai, me, fake(me.pos.x + (ax / al) * 250, me.pos.z + (az / al) * 250), G.world, dt, G.api.aiApi);
+        for (const s of me.sides) if (foes.some((o) => G.api.inArc(me, s, o, 1))) G.api.fire(me, s);
+        return;
+      }
+      // windward: win the weather gauge first, beating up to a station upwind of her at the range she means to fight
+      if (step.windward && !boardMode && G.world.wind.str > 0.3 && !me.anchored && !G.api.hasGauge(me, foe) && d > Math.min(keep, 60)) {
+        const wx = Math.sin(G.world.wind.dir), wz = Math.cos(G.world.wind.dir), R = Math.max(keep, 70);
+        me.spec.ai = { range: 1, plan: 'none', manualAmmo: true, boarder: false, battleSail: false };
+        G.api.updateAI(ai, me, fake(foe.pos.x - wx * R, foe.pos.z - wz * R), G.world, dt, G.api.aiApi);
+        for (const s of me.sides) if (foes.some((o) => G.api.inArc(me, s, o, 1))) G.api.fire(me, s);
+        return;
+      }
+      if (move === 'shadow') { // keep out of her loaded arcs, work round to her stern, fire whatever bears
+        const sk2 = me.stock, next = (a === 'chain' || a === 'combo') && sk2.chain > 0 && foe.sailR > 0.45 ? 'chain' : (a === 'grape' || a === 'combo' || boardMode) && sk2.grape > 0 && foe.exposed > 2 ? 'grape' : a === 'fire' && sk2.fire > 0 ? 'fire' : 'round';
+        shadow(me, foe, next, dt, st);
+        for (const s of me.sides) if (G.api.inArc(me, s, foe, 1) || foes.some((o) => o !== foe && G.api.inArc(me, s, o, 1))) G.api.fire(me, s);
+        if (!own) ai.wantBoard = boardMode;
+        return;
+      }
       if (move === 'hug') { // sit astern out of her arcs; board when the odds come
         const sk2 = me.stock, next = (a === 'chain' || a === 'combo') && sk2.chain > 0 && foe.sailR > 0.45 ? 'chain' : (a === 'grape' || a === 'combo' || boardMode) && sk2.grape > 0 && foe.exposed > 2 ? 'grape' : 'round';
         hug(me, foe, d, next);
         for (const s of me.sides) if (G.api.inArc(me, s, foe, 1) || foes.some((o) => o !== foe && G.api.inArc(me, s, o, 1))) G.api.fire(me, s);
+        if (!own) ai.wantBoard = boardMode;
         return;
       }
       if (step.anchor && !me.anchored && d < r * (step.anchorAt || 0.8) && me.speed < 6) { me.anchored = true; me.weighT = 0; }
       if (step.anchor && !me.anchored && d < r * (step.anchorAt || 0.8)) me.sailLevel = 0;
-      me.spec.ai = { range: step.range || (step.rangeK ? r * step.rangeK : move === 'kite' ? r * 0.85 : move === 'close' ? 20 : move === 'bow' ? r * 0.7 : r * 0.5), plan: 'none', manualAmmo: true, boarder: move === 'close', battleSail: true, bowOn: move === 'bow' };
+      me.spec.ai = { range: keep, plan: 'none', manualAmmo: true, boarder: move === 'close', battleSail: true, bowOn: move === 'bow' };
       const sail = me.sailLevel;
       G.api.updateAI(ai, me, foe, G.world, dt, G.api.aiApi);
       if (step.anchor && !me.anchored && d < r * (step.anchorAt || 0.8)) me.sailLevel = Math.min(sail, 1);
       if (move === 'close') ai.wantBoard = true;
       for (const s of me.sides) if (foes.some((o) => o !== foe && G.api.inArc(me, s, o, 1))) G.api.fire(me, s);
-      if (boardMode && G.canBoard) G.api.startBoarding('player', foe);
+      if (!own) ai.wantBoard = boardMode;
+      else if (boardMode && G.canBoard) G.api.startBoarding('player', foe);
     };
   }
 
@@ -304,11 +388,21 @@
       H.setupLeg({ mission: 'm0', leg: 0, hull: cfg.b, seed: cfg.seed, dials: cfg.dials });
       const specB = JSON.parse(JSON.stringify(G.player.spec));
       specB.stock = cfg.foeStock || { chain: 3, grape: 3, fire: 0 };
+      specB.noStrike = !cfg.strike; // she fights to the last, as you do: an enemy strikes her colours at 15% hull, which handed you a free 15%
       const steps = cfg.route;
       const r = H.leg({ ...cfg, mission: 'm0', leg: 0, hull: cfg.a, maxT: cfg.maxT || 480, route: (S) => {
         const old = S.by.pirate, [x, z, h] = [old.pos.x, old.pos.z, old.heading];
         G.api.clearShips();
+        // both in good hands: a full crew. (Home waters is the first mission, where your standing gives you 80 hands,
+        // which left a great ship or a xebec fighting short-handed on your side and fully manned on hers.)
+        if (!cfg.hands) G.player.crew = G.player.crewMax;
+        if (cfg.flip) { // trade places: she starts where you would have, you where she would have
+          const P = G.player, [px, pz, ph] = [P.pos.x, P.pos.z, P.heading];
+          P.pos.x = x; P.pos.z = z; P.heading = h;
+          S.by.pirate = G.api.addShip(specB, 1, px, pz, ph, { id: 'pirate', speed: 6 });
+        } else
         S.by.pirate = G.api.addShip(specB, 1, x, z, h, { id: 'pirate', speed: 6 });
+        if (cfg.foeRoute) S.by.pirate.bot = routeBot(cfg.foeRoute, false); // a scripted captain on her side too
         return steps;
       } });
       r.how = r.foes.includes('captured') ? 'board' : r.o === 'won' ? 'guns' : r.o;
