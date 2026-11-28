@@ -2,14 +2,14 @@
 // plan, scored as a game. The hull matrix (matrix.mjs) puts the game's own AI on the defending side, a single plan that
 // never answers anything, so a tactic that beats the AI can look like a sure win when a captain who saw it coming
 // would counter it (a great ship that opens with chain before a sloop gets under her stern). This finds those.
-//   node tools/balance/counter.mjs [--runs 10] [--hulls sloop,flagship,...] [--captains guns,hug,...] [--out out/counter]
+//   node tools/balance/counter.mjs [--runs 10] [--hulls sloop,flagship,...] [--captains guns,hug,...] [--from <data.json> [--keep 5]] [--out out/counter]
 // For each pair: every plan of hers against every plan of the other's, half from each start, both with full shot
 // lockers. The value of the pair is her chance of winning when both captains choose well, knowing the other may
 // counter (the value of the zero-sum game, mixed plans allowed); her best mix and the other's answer are what get
 // there. Each pair is also played with her plans against the game's AI, to show what the matrix would have said, and
 // any plan that beats the AI but has a counter is listed with that counter. Timeouts count half. Seeds SEED (default
 // 1000) and up; DIALS works as with run.mjs.
-import { mkdirSync, writeFileSync } from 'fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'fs';
 import path from 'path';
 import { play } from './play.mjs';
 import { CAPTAINS, OARED } from './captains.mjs';
@@ -28,13 +28,31 @@ const capsFor = (h) => caps.filter((c) => !CAPTAINS[c].oared || OARED.includes(h
 // every ordered pair: the side with the player's helm has an edge (she grapples at once and her swivel is heavier, so
 // a boarding goes to whoever attacks), and playing each pair both ways round cancels it
 const pairs = []; for (const a of HULLS) for (const b of HULLS) pairs.push([a, b]);
+// --from <data.json>: an incremental run. A matchup's value rests on the few plans each side actually uses, so
+// keep, for each pair, the plans in each side's mix last time plus the best runners-up (up to --keep a side, default
+// 5), and play only those against each other: a tenth of the fights or less. A tuning run plays the full thing once,
+// then incremental runs as it tries numbers, and a full run again whenever a pair moves a lot (it says which), since
+// a change can make a plan it dropped the best one.
+const prev = flags.from ? JSON.parse(readFileSync(flags.from, 'utf8')) : null, KEEP = +flags.keep || 5;
+const shortlist = (a, b, side) => {
+  const all = capsFor(side === 'a' ? a : b), R0 = prev && prev.attacking && prev.attacking[a] && prev.attacking[a][b];
+  if (!R0) return all;
+  const pv = (ca, cb) => prev.plans[`${a}|${ca}|${b}|${cb}`];
+  const mixA = R0.mine, mixB = R0.theirs, mine = (side === 'a' ? mixA : mixB).map(([c]) => c).filter((c) => all.includes(c));
+  // runners-up: her plans scored against the other side's mix last time (high for her, low for the defender)
+  const vs = side === 'a' ? (c) => mixB.reduce((t, [cb, w]) => t + w * (pv(c, cb) ?? 0), 0) : (c) => -mixA.reduce((t, [ca, w]) => t + w * (pv(ca, c) ?? 1), 0);
+  const rest = all.filter((c) => !mine.includes(c) && (side === 'a' ? mixB.every(([cb]) => pv(c, cb) != null) : mixA.every(([ca]) => pv(ca, c) != null))).sort((p, q) => vs(q) - vs(p));
+  return [...mine, ...rest].slice(0, Math.max(KEEP, mine.length));
+};
+const plansA = {}, plansB = {};
+for (const [a, b] of pairs) { plansA[`${a}|${b}`] = shortlist(a, b, 'a'); plansB[`${a}|${b}`] = shortlist(a, b, 'b'); }
 
 const cells = [];
-for (const [a, b] of pairs) for (const ca of capsFor(a)) {
-  for (const cb of capsFor(b)) for (const flip of [false, true]) cells.push({ label: `${a} ${ca} v ${b} ${cb}${flip ? ' | flipped' : ''}`, duel: true, a, b, ca, cb, flip, route: CAPTAINS[ca].route, foeRoute: CAPTAINS[cb].route, foeStock: FULL, dials: DIALS });
+for (const [a, b] of pairs) for (const ca of plansA[`${a}|${b}`]) {
+  for (const cb of plansB[`${a}|${b}`]) for (const flip of [false, true]) cells.push({ label: `${a} ${ca} v ${b} ${cb}${flip ? ' | flipped' : ''}`, duel: true, a, b, ca, cb, flip, route: CAPTAINS[ca].route, foeRoute: CAPTAINS[cb].route, foeStock: FULL, dials: DIALS });
 }
 // the matrix's view, for comparison: each side's plans against the other hull under the game's AI
-for (const [x, y] of pairs) for (const cx of capsFor(x)) for (const flip of [false, true]) cells.push({ label: `${x} ${cx} v ${y} AI${flip ? ' | flipped' : ''}`, duel: true, a: x, b: y, ca: cx, cb: 'AI', flip, route: CAPTAINS[cx].route, dials: DIALS });
+for (const [x, y] of pairs) for (const cx of plansA[`${x}|${y}`]) for (const flip of [false, true]) cells.push({ label: `${x} ${cx} v ${y} AI${flip ? ' | flipped' : ''}`, duel: true, a: x, b: y, ca: cx, cb: 'AI', flip, route: CAPTAINS[cx].route, dials: DIALS });
 console.error(`${cells.length} cells x ${perStart} runs = ${cells.length * perStart} fights, about ${Math.ceil((cells.length * perStart) / 80 / 60)} min`);
 const t0 = Date.now();
 const results = await play(cells, perStart, { seed });
@@ -62,7 +80,7 @@ function solve(M) {
 
 const G = {}, R = {}; // R[a][b]: the game with her attacking; G[a][b]: both ways round, her side
 for (const [a, b] of pairs) {
-  const A = capsFor(a), B = capsFor(b);
+  const A = plansA[`${a}|${b}`], B = plansB[`${a}|${b}`];
   const M = A.map((ca) => B.map((cb) => P(a, ca, b, cb)));
   const g = solve(M);
   const mix = (names, w) => names.map((n, i) => [n, w[i]]).filter(([, v]) => v >= 0.08).sort((p, q) => q[1] - p[1]);
@@ -76,9 +94,11 @@ for (const [a, b] of pairs) {
 }
 for (const a of HULLS) { G[a] = {}; for (const b of HULLS) G[a][b] = { ...R[a][b], v: a === b ? 0.5 : (R[a][b].v + 1 - R[b][a].v) / 2, mean: a === b ? 0.5 : (R[a][b].mean + 1 - R[b][a].mean) / 2, attacking: R[a][b].v, defending: 1 - R[b][a].v }; }
 const edge = HULLS.reduce((s, h) => s + R[h][h].v, 0) / HULLS.length; // a hull against herself: how much attacking is worth
+const drift = prev ? pairs.filter(([a, b]) => a < b && prev.game?.[a]?.[b] && Math.abs(G[a][b].v - prev.game[a][b].v) >= 0.15).map(([a, b]) => `${a} v ${b} ${Math.round(prev.game[a][b].v * 100)}% -> ${Math.round(G[a][b].v * 100)}%`) : [];
 const pct = (x) => `${Math.round(x * 100)}%`, col = 11;
 const table = (title, txt) => { console.log(`\n${title}`); console.log(''.padEnd(12) + HULLS.map((h) => h.slice(0, 10).padStart(col)).join('')); for (const a of HULLS) console.log(a.padEnd(12) + HULLS.map((b) => txt(a, b).padStart(col)).join('')); };
 table('GAME: the row hull\'s chance of beating the column hull when both captains choose well (her plans against hers, mixed), each pair both ways round', (a, b) => (a === b ? '-' : pct(G[a][b].v)));
+if (prev) console.log(`\nIncremental run from ${flags.from}: up to ${KEEP} plans a side per pair (typical is over those plans only). ${drift.length ? `Moved 15 points or more, so a full run is due: ${drift.join(', ')}.` : 'No pair moved 15 points or more since that run.'}`);
 console.log(`\nMirror check: a hull attacking herself wins ${pct(edge)} on average (${HULLS.map((h) => `${h} ${pct(R[h][h].v)}`).join(', ')}): the attacker's edge, cancelled above by playing both ways round.`);
 table('AGAINST THE AI: the row hull\'s best plan against the column hull under the game\'s AI (what the matrix sees)', (a, b) => pct(G[a][b].vsAI.v));
 table('TYPICAL: the average over every plan against every plan, both ways round (a big gap to GAME is a matchup that rewards choosing well)', (a, b) => (a === b ? '-' : pct(G[a][b].mean)));
@@ -92,7 +112,7 @@ console.log('\nHidden counters: plans that beat the AI at least 60% of the time,
 for (const a of HULLS) for (const b of others(a)) for (const h of G[a][b].hidden.slice(0, 2)) console.log(`  ${a} against ${b}: ${h.plan} beats the AI ${pct(h.vsAI)}, but ${b} answering with ${h.counter} holds it to ${pct(h.worst)}`);
 
 mkdirSync(out, { recursive: true });
-writeFileSync(path.join(out, 'data.json'), JSON.stringify({ hulls: HULLS, captains: caps, runs: perStart * 2, seed, game: G, attacking: R, mirror: edge, plans: Object.fromEntries([...acc].map(([k, [s, n]]) => [k, +(s / n).toFixed(3)])) }));
+writeFileSync(path.join(out, 'data.json'), JSON.stringify({ hulls: HULLS, captains: caps, runs: perStart * 2, seed, game: G, attacking: R, mirror: edge, from: flags.from || null, drift, plans: Object.fromEntries([...acc].map(([k, [s, n]]) => [k, +(s / n).toFixed(3)])) }));
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 const lo = [234, 243, 253], hi = [13, 61, 122], fill = (v) => `rgb(${lo.map((c, i) => Math.round(c + (hi[i] - c) * v)).join(',')})`;
 const mixTxt = (m) => m.map(([c, w]) => `${c} ${pct(w)}`).join(', ');

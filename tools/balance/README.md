@@ -220,6 +220,19 @@ shot. A duel cell with `foeRoute` puts a scripted captain on the defender (throu
 About 140,000 fights, 30 minutes on 4 cores, at the default 10 per plan against plan; the max and min over many noisy
 plans lean a little optimistic and pessimistic, so confirm a surprising pair with `--hulls` and more `--runs`.
 
+**Incremental runs.** A matchup's value rests on the few plans each side actually uses, so `--from <data.json>` takes
+a previous run's output and plays, for each pair, only the plans in each side's mix last time plus the best
+runners-up (up to `--keep`, default 5, a side): about 15,000 fights, 4 minutes, where the full run takes 30. The
+values come out the same as the full run on the same seeds when nothing has changed. A tuning run plays the full
+thing once and then incremental runs as it tries numbers (`DIALS`); each incremental run names the pairs that moved
+15 points or more since the run it started from, which is when a full run is due again, since a change can make a
+plan it dropped the best one.
+
+```bash
+node tools/balance/counter.mjs --out out/counter-full
+DIALS='{"AMMO.chain.sail":{"mul":0.5}}' node tools/balance/counter.mjs --from out/counter-full/data.json --out out/counter-try
+```
+
 Duels (`H.duel`, both tools) man both ships fully, where Home waters, the first mission, would give your ship only
 your 80 hands, and the defender fights to the last instead of striking at 15% hull. Duel results from before 27 November 2026
 had both wrong: a great ship or a xebec attacked short-handed (80 of 220 or 135 men), and every defender gave 15% of
