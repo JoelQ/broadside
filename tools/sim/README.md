@@ -34,7 +34,7 @@ G.tick(0.05, 20);                       // a second of the rules
 - `headless.mjs`: `load(extra, harness)` starts the game with no view and runs the harness (and any `extra`
   scripts, such as the handling tool's `sim.js`) on top, as a page's script tags would.
 - `worker.mjs`: one game in a worker thread. `tools/balance/play.mjs` runs one per core and hands each a job:
-  `{ kind: 'leg' | 'fight' | 'cruise' | 'duel' | 'replay', cfg }`, or `{ kind: 'call', cfg: { fn: 'HS.polar', args } }`.
+  `{ kind: 'leg' | 'cruise' | 'duel' | 'replay', cfg }`, or `{ kind: 'call', cfg: { fn: 'HS.polar', args } }`.
 - `deps.mjs`: `node tools/sim/deps.mjs [entry]` lists what an entry point loads and fails on drawing code.
 
 ## Speed
