@@ -175,10 +175,10 @@ function toastOnce(key, gap, ...a) { if ((said[key] || -99) + gap > G.t) return;
 const _v = new Vec3(), _m = new Vec3(), _l = new Vec3();
 // Damage is summed per volley and shown once, so you can read what a broadside did.
 // On a fort: the guns knocked off their carriages, and its garrison.
-function tally(ship, hull, sail, crew, rake, pos, guns = 0) {
-  const a = ship.acc || (ship.acc = { hull: 0, sail: 0, crew: 0, guns: 0, rake: false, t: 0, pos: new Vec3() });
-  if (a.t <= 0) { a.t = 0.55; a.hull = a.sail = a.crew = a.guns = 0; a.rake = false; }
-  a.hull += hull; a.sail += sail; a.crew += crew; a.guns += guns; a.rake = a.rake || rake; a.pos.copy(pos);
+function tally(ship, hull, sail, crew, rake, pos, guns = 0, battery = 0) {
+  const a = ship.acc || (ship.acc = { hull: 0, sail: 0, crew: 0, guns: 0, battery: 0, rake: false, t: 0, pos: new Vec3() });
+  if (a.t <= 0) { a.t = 0.55; a.hull = a.sail = a.crew = a.guns = a.battery = 0; a.rake = false; }
+  a.hull += hull; a.sail += sail; a.crew += crew; a.guns += guns; a.battery += battery; a.rake = a.rake || rake; a.pos.copy(pos);
 }
 function flushTally(ship, dt) {
   const a = ship.acc;
@@ -186,7 +186,8 @@ function flushTally(ship, dt) {
   const parts = [], fort = ship.isFort;
   if (a.hull >= 1) parts.push(`−${Math.round(a.hull)} hull`);
   if (a.sail >= 1) parts.push(`−${Math.round(a.sail)} sails`);
-  if (a.guns >= 1) parts.push(a.guns > 1 ? `${a.guns} guns dismounted` : 'gun dismounted');
+  if (a.battery >= 1) parts.push(`−${Math.round(a.battery)} guns`);
+  if (a.guns >= 1) parts.push(a.guns > 1 ? `${a.guns} GUNS DISMOUNTED` : 'GUN DISMOUNTED');
   if (a.crew >= 1) parts.push(`−${Math.round(a.crew)} ${fort ? 'garrison' : 'crew'}`);
   if (!parts.length) return;
   a.pos.y = ship.y + ship.mastH * 0.6;
@@ -294,13 +295,13 @@ function hullHit(b, ship) {
   let m = b.dmg, rake = 0;
   // a raking shot ploughs the whole length of the deck, so the longer the ship the worse it is
   if (Math.abs(d) > 0.78 && !ship.spec.fixed) { rake = (d > 0 ? 1.8 : 1.5) * clamp(ship.spec.L / 30, 0.8, 1.5); m *= rake; }
-  // a fort has nothing to sink: what a ball can do to it is dismount a gun (fort.js)
-  const fort = ship.isFort;
+  // a fort has nothing to sink: a ball batters the gun nearest where it lands, through the masonry (fort.js)
+  const fort = ship.isFort, gd = fort ? A.hull * m * FORT.stone[b.cal.name] : 0;
   const hd = fort ? 0 : A.hull * m, sd = b.ammo !== 'chain' ? Math.min(ship.sails, A.sail * 0.4 * ship.rigCover) : 0;
   ship.hull -= hd; ship.sails -= sd;
   // a solid ball through an embrasure or over the parapet knocks a gun off its carriage
   let guns = 0;
-  if (fort && (b.ammo === 'round' || b.ammo === 'fire') && ship.guns > 0 && rng() < ship.dismountChance(b.cal.name)) { ship.dismount(rng()); guns = 1; }
+  if (fort && ship.batter(b.pos, gd, _m)) guns = 1;
   let kills = 0;
   // the thinner her crew, the fewer on deck to hit (HANDLING.cover); a garrison is behind a parapet
   if (A.kills) kills = Math.floor(rand(A.kills[0], A.kills[1]) * (rake ? 1.6 : 1) * b.dmg * ship.cover * (fort ? FORT.grape : 1) + rng()); // rounded at random, so a thin crew still loses a man now and then
@@ -318,7 +319,7 @@ function hullHit(b, ship) {
   const p = b.pos;
   if (b.ammo === 'grape') fx.grape(p); else if (fort) fx.stone(p, guns ? 18 : 10); else fx.wood(p, rake ? 16 : 10);
   sfx.thud(0.2 + 0.8 * camVol(p));
-  tally(ship, hd, sd, kills, !!rake, p, guns);
+  tally(ship, hd, sd, kills, !!rake, p, guns, gd);
   if (G.onHit) G.onHit(b, ship, hd, sd, kills); // the balance harness's fight record
   if (b.owner.isPlayer) { G.stats.hits++; if (rake) G.raked = true; }
   if (ship.isPlayer) G.shake = Math.max(G.shake, 0.7);
