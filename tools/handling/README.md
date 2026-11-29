@@ -45,12 +45,21 @@ where her bow pointed every 2 seconds, so leeway shows as the track sliding away
 | chainTack | the tack with 40% of her canvas, as chain shot leaves it | as tack |
 | leeShore | lying beam-on with no way on, rocks 40 yd to leeward; she makes sail and comes up close-hauled | closest she came to the rocks |
 
+Oared ships also sail these (and row through the ones above, since they set no sail):
+
+| Manoeuvre | What she does | Numbers |
+| --- | --- | --- |
+| sprint | from rest, sprints into the wind until her oarsmen are spent, lies still until they have their breath, rows on | when they were spent, how far she sprinted, top speed, how long she lay still |
+| pivot | no way on, oars held, helm hard over until she has turned 180° | seconds, how far she moved (the wind sets her while she turns) |
+| backWater | backs water from rest for 20 s, beam-on to the wind | how far astern, speed astern, stamina left |
+| drift | lies still with her oars held, beam-on, for 30 s | how far the wind alone set her |
+
 **Polar roses** (`polar-<wind>.svg`): her settled speed over the ground at every 10° from the wind, with her best
 speed made good to windward and her leeway (the angle between where she points and where she goes).
 
 **Chases** (`chase.html`): every hull chasing every other from 300 yd, with the quarry to windward (beating away),
 abeam, or to leeward (running off). The chaser steers like an AI captain, cutting the corner and never pointing into
-the wind's eye unless she is rowing; nobody fires. Each cell is the seconds to close within 100 yd, or the gap left
+the wind's eye unless she is rowing; nobody fires. A galley rows, and sprints while her oarsmen are fresh. Each cell is the seconds to close within 100 yd, or the gap left
 after 4 minutes.
 
 ## How it works

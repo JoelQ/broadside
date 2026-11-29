@@ -188,7 +188,7 @@
   // A route is a list of steps, done in order:
   //   { go: [x, z] | 'zone:name', r }                 sail there (firing at whatever bears on the way)
   //   { kill: id | 'all', move, ammo, board, anchor }  fight that ship until she is out
-  // move: duel | kite | hug | shadow | close | bow.  anchor: true drops an anchor on a spring once in range.
+  // move: duel | kite | hug | shadow | close | bow | windward (oared: row upwind of her, then keep the range).  anchor: true drops an anchor on a spring once in range.
   // keepOff: true (or a distance) bears away from a stronger boarder inside 75 yd. windward: true beats up to a station
   // upwind of her before fighting, whenever she holds the weather gauge.
   // range: the distance she keeps (yd), or rangeK: that as a share of her round-shot range.
@@ -224,7 +224,7 @@
       if (st.i >= steps.length) step = { kill: 'all', move: 'duel', ammo: 'round', board: 'never' };
       if (step.go && typeof step.go === 'string' && !(G.sc.zones || []).some((q) => q.name === step.go.slice(5))) step = { kill: 'all', move: 'duel', ammo: 'round', board: 'never' }; // waiting for the zone: fight on
       st.swap -= dt;
-      if (me.spec.oars && step.oar != null) me.oar = step.oar;
+      if (me.spec.oars && step.oar != null) { me.sprint = step.oar === 2; me.oar = Math.min(step.oar, 1); }
       if (step.go) {
         const z = typeof step.go === 'string' ? (G.sc.zones || []).find((q) => q.name === step.go.slice(5)) : { x: step.go[0], z: step.go[1] };
         if (me.anchored && me.weighT <= 0) me.weighT = 0.1;
@@ -237,7 +237,7 @@
       const foe = step.kill === 'all' ? G.api.nearest(me, foes.filter((o) => !o.spec.fixed)) || G.api.nearest(me, foes) : S.by[step.kill];
       if (!foe) return;
       if (own) G.api.setTarget(foe); else me.target = foe;
-      const d = G.api.reach(me, foe), sk = me.stock, a = step.ammo || 'round';
+      const d = G.api.reach(me, foe), sk = foe.spec.oars ? { ...me.stock, chain: 0 } : me.stock, a = step.ammo || 'round'; // no chain at a ship with no sails
       let boardMode = step.board === 'rush' || (step.board === 'odds' && G.api.strength(me) / (G.api.strength(foe) || 1) >= (step.odds || 1.25));
       if (foe.spec.fixed && step.board !== 'rush') boardMode = step.board === 'odds' && G.api.strength(me) / (G.api.strength(foe) || 1) >= (step.odds || 1.25);
       let want = 'round';
@@ -251,7 +251,7 @@
       if (want !== me.ammo && st.swap <= 0) { me.setAmmo(want); st.swap = 2.5; }
       const r = me.range('round');
       let move = boardMode ? (foe.speed > 6.5 && sk.chain > 0 ? 'duel' : 'close') : step.move || 'duel';
-      const keep = step.range || (step.rangeK ? r * step.rangeK : move === 'kite' ? r * 0.85 : move === 'close' ? 20 : move === 'bow' ? r * 0.7 : r * 0.5);
+      const keep = step.range || (step.rangeK ? r * step.rangeK : move === 'kite' ? r * 0.85 : move === 'close' ? 20 : move === 'bow' || move === 'windward' ? r * 0.7 : r * 0.5);
       // keepOff: a ship that would lose a deck fight does not let a boarder come alongside: she bears away from her
       if (step.keepOff && !boardMode && d < (step.keepOff === true ? 75 : step.keepOff) && G.api.strength(foe) > G.api.strength(me) * 0.9) {
         const ax = me.pos.x - foe.pos.x, az = me.pos.z - foe.pos.z, al = Math.hypot(ax, az) || 1;
@@ -269,14 +269,14 @@
         return;
       }
       if (move === 'shadow') { // keep out of her loaded arcs, work round to her stern, fire whatever bears
-        const sk2 = me.stock, next = (a === 'chain' || a === 'combo') && sk2.chain > 0 && foe.sailR > 0.45 ? 'chain' : (a === 'grape' || a === 'combo' || boardMode) && sk2.grape > 0 && foe.exposed > 2 ? 'grape' : a === 'fire' && sk2.fire > 0 ? 'fire' : 'round';
+        const sk2 = sk, next = (a === 'chain' || a === 'combo') && sk2.chain > 0 && foe.sailR > 0.45 ? 'chain' : (a === 'grape' || a === 'combo' || boardMode) && sk2.grape > 0 && foe.exposed > 2 ? 'grape' : a === 'fire' && sk2.fire > 0 ? 'fire' : 'round';
         shadow(me, foe, next, dt, st);
         for (const s of me.sides) if (G.api.inArc(me, s, foe, 1) || foes.some((o) => o !== foe && G.api.inArc(me, s, o, 1))) G.api.fire(me, s);
         if (!own) ai.wantBoard = boardMode;
         return;
       }
       if (move === 'hug') { // sit astern out of her arcs; board when the odds come
-        const sk2 = me.stock, next = (a === 'chain' || a === 'combo') && sk2.chain > 0 && foe.sailR > 0.45 ? 'chain' : (a === 'grape' || a === 'combo' || boardMode) && sk2.grape > 0 && foe.exposed > 2 ? 'grape' : 'round';
+        const sk2 = sk, next = (a === 'chain' || a === 'combo') && sk2.chain > 0 && foe.sailR > 0.45 ? 'chain' : (a === 'grape' || a === 'combo' || boardMode) && sk2.grape > 0 && foe.exposed > 2 ? 'grape' : 'round';
         hug(me, foe, d, next);
         for (const s of me.sides) if (G.api.inArc(me, s, foe, 1) || foes.some((o) => o !== foe && G.api.inArc(me, s, o, 1))) G.api.fire(me, s);
         if (!own) ai.wantBoard = boardMode;
@@ -284,7 +284,7 @@
       }
       if (step.anchor && !me.anchored && d < r * (step.anchorAt || 0.8) && me.speed < 6) { me.anchored = true; me.weighT = 0; }
       if (step.anchor && !me.anchored && d < r * (step.anchorAt || 0.8)) me.sailLevel = 0;
-      me.spec.ai = { range: keep, plan: 'none', manualAmmo: true, boarder: move === 'close', battleSail: true, bowOn: move === 'bow' };
+      me.spec.ai = { range: keep, plan: 'none', manualAmmo: true, boarder: move === 'close', battleSail: true, bowOn: move === 'bow' || !!me.spec.oars, windward: move === 'windward' }; // a galley captain always fights bow-on
       const sail = me.sailLevel;
       G.api.updateAI(ai, me, foe, G.world, dt, G.api.aiApi);
       if (step.anchor && !me.anchored && d < r * (step.anchorAt || 0.8)) me.sailLevel = Math.min(sail, 1);

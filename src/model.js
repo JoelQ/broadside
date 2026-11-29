@@ -368,6 +368,16 @@ export function buildShipModel(spec) {
       muzzles.bow.push(new THREE.Vector3(x, y, z + 1.2));
     }
   }
+  // and a chaser over her stern, to fire back along her wake
+  if (spec.stern) {
+    muzzles.stern = [];
+    const n = spec.stern.n, t = 0.12, w = halfWidth(spec, t) * 0.8, y = deckY(t) + 1.0, z = (t - 0.5) * L, c = [0.85, 1, 1.18][spec.stern.cal ?? 1], gap = n > 1 ? Math.min(1.3, (2 * w) / (n - 1)) : 0;
+    for (let i = 0; i < n; i++) {
+      const x = (i - (n - 1) / 2) * gap;
+      S.bar([x, y, z + 1.7], [x, y, z - 1.0], 0.3 * c, IRON, 7, 0.2 * c);
+      muzzles.stern.push(new THREE.Vector3(x, y, z - 1.2));
+    }
+  }
   // oars: one bank a side, each a single mesh that is sheared to sweep and lift
   let oars = null;
   if (spec.oars) {

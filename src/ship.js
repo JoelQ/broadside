@@ -25,7 +25,23 @@ export const HANDLING = {
   // limits grape and chain is the rounds aboard and the time spent under the other ship's guns.
   cover: 1,
   backing: 1, // yd/s she is pushed straight downwind when head to wind with no way on (in irons, her sails aback)
+  pivot: 0.8, // share of her full-way turn an oared ship keeps with no way on: one bank pulls, the other backs water
 };
+// Oars: an oared ship never sets sail. Her speed is her oarsmen's, and they tire. `oar` is the stroke she is set to
+// (-1 back water, 0 hold water: she can still turn on the spot, 1 row ahead); while `sprint` is held she sprints
+// whichever way she is rowing. Stamina is 0..1: sprinting spends it, anything else gets it back at one steady rate.
+export const OARS = {
+  stroke: [0.25, 0, 0.55], // share of her oar speed, for back water, hold, row ahead
+  sprint: 1 / 0.55, // a sprint multiplies the stroke: ahead to her full oar speed, astern to 45% of it
+  surge: 1.6, // how quickly oars gather way (per second, before mass): a stroke bites at once, unlike canvas
+  drain: 0.065, // stamina spent per second sprinting (about 15 s from fresh)
+  refill: 0.03, // stamina back per second doing anything else (about 33 s from empty to full)
+  spent: 0.3, // spent at 0, they stop dead until they are back to this (about 10 s)
+  aim: [1, 0.9, 1], // her guns' spread for each stroke, as SAILS[].aim: steadiest holding water
+  sprintAim: 1.3, // and wilder at a sprint
+  gale: 0.5, // in a gale the stroke is cut to this
+};
+export const STROKES = ['Back water', 'Holding water', 'Rowing']; // names of the strokes, -1 to 1
 export const helmFloor = (mass) => clamp(HANDLING.helmFloor / mass ** 1.5, 0.06, 0.4);
 // Sail settings: more canvas is faster; less is a steadier gun platform, harder to dismast, and turns tighter only
 // because she is going slower. Canvas also drives her round when she has no way on, so a ship with her sails shot
@@ -88,6 +104,8 @@ export class Ship {
     this.muzzles = guns.muzzles; this.mastH = guns.mastH; // where her guns are, and how tall her rig: see hull.js
     this.pos = new Vec3(); this.y = 0; this.heading = 0; this.speed = 0; this.rudder = 0;
     this.input = { turn: 0 };
+    // an oared ship never sets sail: whatever asks for canvas, she keeps it furled
+    if (spec.oars) Object.defineProperty(this, 'sailLevel', { get: () => 0, set: () => {}, enumerable: true });
     this.sailLevel = TOP;
     this.hullMax = this.hull = spec.hull; this.sailsMax = this.sails = spec.sails; this.crewMax = this.crew = spec.crew;
     // batteries: a broadside on each beam, and on a galley or a fort a battery that fires ahead
@@ -95,12 +113,13 @@ export class Ship {
     this.bat = {};
     if (spec.guns > 0) { this.bat.port = { cal: cal0, arc: spec.arc || 0.5, dir: Math.PI / 2 }; this.bat.stbd = { cal: cal0, arc: spec.arc || 0.5, dir: -Math.PI / 2 }; }
     if (spec.bow) this.bat.bow = { cal: CAL[spec.bow.cal ?? spec.cal ?? 1], arc: spec.bow.arc || 0.24, dir: 0 };
+    if (spec.stern) this.bat.stern = { cal: CAL[spec.stern.cal ?? spec.cal ?? 1], arc: spec.stern.arc || 0.24, dir: Math.PI };
     this.sides = Object.keys(this.bat);
     this.main = this.bat[spec.bow && (spec.bow.main || !spec.guns) ? 'bow' : this.sides[0]];
     this.reload = {}; this.reloadMax = {};
     for (const k of this.sides) { this.reload[k] = 0; this.reloadMax[k] = 1; }
     this.side = isPlayer ? 0 : 1; this.ai = null; this.grapple = 0; this.out = null;
-    this.oar = spec.oars ? 1 : 0; this.stamina = 1; this.anchored = !!spec.anchored; this.aground = 0; this.offT = 0; this.weighT = 0;
+    this.oar = spec.oars ? 1 : 0; this.sprint = false; this.stamina = 1; this.anchored = !!spec.anchored; this.aground = 0; this.offT = 0; this.weighT = 0;
     this.ammo = 'round';
     this.stock = { chain: 0, grape: 0, fire: 0, ...(spec.stock || {}) };
     this.fire = 0; this.fireT = 0;
@@ -133,12 +152,16 @@ export class Ship {
     if (!this.quickShot) for (const s of this.sides) if (this.reload[s] <= 0) this.startReload(s, 0.6); // a good gunner draws the charge without losing the load
     return true;
   }
-  // oars: 0 rest, 1 row, 2 sprint. Speed under oars owes nothing to the wind; only a gale troubles it.
+  // Speed under oars (see OARS), negative backing water. It owes nothing to the wind; only a gale troubles it.
   oarSpeed(world) {
-    if (!this.spec.oars || !this.oar || this.spent) return 0;
-    const fresh = 0.75 + 0.25 * clamp(this.stamina / 0.4, 0, 1); // a tiring crew pulls a slower stroke
-    return this.spec.oars * (this.oar === 2 ? 1 : 0.62) * fresh * (0.3 + 0.7 * this.crewR) * ((world.wind.str ?? 1) > 1.3 ? 0.5 : 1);
+    const k = this.oar;
+    if (!this.spec.oars || !k || this.spent) return 0;
+    const fresh = this.sprinting ? OARS.sprint * (0.75 + 0.25 * clamp(this.stamina / 0.4, 0, 1)) : 1; // a tiring crew pulls a slower sprint
+    return this.spec.oars * OARS.stroke[k + 1] * Math.sign(k) * fresh * (0.3 + 0.7 * this.crewR) * ((world.wind.str ?? 1) > 1.3 ? OARS.gale : 1);
   }
+  get stroke() { return this.spent ? 0 : this.oar; } // the stroke she is pulling: see OARS
+  get sprinting() { return this.sprint && !this.spent && this.oar !== 0; } // sprinting ahead or astern
+  get manned() { return !!this.spec.oars && !this.spent; } // her oars are in the water and answering
   toWorld(local, out = new Vec3()) {
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
     return out.set(this.pos.x + local.x * c + local.z * s, this.y + local.y, this.pos.z - local.x * s + local.z * c);
@@ -151,8 +174,8 @@ export class Ship {
     const off = wrap(this.heading - world.wind.dir);
     const str = world.wind.str ?? 1, windF = windFor(str, this.mass);
     const v = this.spec.speed * SAILS[this.sailLevel].spd * polar(off, this.spec.point) * (HANDLING.bare + (1 - HANDLING.bare) * this.sailR) * (this.hullR < 0.3 ? 0.82 : 1) * windF;
-    const s = this.sailLevel > 0 ? Math.max(v, (this.spec.sweeps || 0) * this.crewR) : v; // sweeps: oars give a floor under the wind
-    return Math.max(s, this.oarSpeed(world));
+    if (this.spec.oars) return this.oarSpeed(world);
+    return this.sailLevel > 0 ? Math.max(v, (this.spec.sweeps || 0) * this.crewR) : v; // sweeps: oars give a floor under the wind
   }
 
   update(dt, world, frozen) {
@@ -164,14 +187,14 @@ export class Ship {
     } else if (!frozen) {
       const held = this.anchored || this.aground > 0;
       const oars = this.oarSpeed(world), tgt = this.struck || held ? 0 : this.maxSpeedNow(world);
-      const m = this.mass, rowing = oars > 0 && oars >= tgt - 0.01;
-      this.speed += (tgt - this.speed) * Math.min(1, (dt * (held ? 2.2 : tgt > this.speed ? (rowing ? 0.8 : HANDLING.gather) : HANDLING.shed)) / m ** 0.8);
+      const m = this.mass, rowing = !!oars;
+      this.speed += (tgt - this.speed) * Math.min(1, (dt * (held ? 2.2 : rowing && Math.abs(tgt) > Math.abs(this.speed) ? OARS.surge : tgt > this.speed ? HANDLING.gather : HANDLING.shed)) / m ** 0.8);
       this.rudder += clamp(this.input.turn - this.rudder, -dt * 2.2, dt * 2.2);
       const str = world.wind.str ?? 1;
       const floor = helmFloor(m) * clamp(str, 0, 1) * drive(this), way = floor + (1 - floor) * clamp(this.speed / (HANDLING.helmAt * sp.speed), 0, 1);
       // the hull swings toward the rate the rudder asks for; a heavy hull takes longer to start and to stop swinging.
       // At anchor she is hauled round on a spring, slowly but whatever the wind; aground she does not answer at all.
-      const rate = this.aground > 0 ? 0 : this.anchored ? (this.weighT > 0 ? 0 : (this.rudder * HANDLING.spring * (0.35 + 0.65 * this.crewR)) / this.mass ** 0.7) : this.rudder * sp.turn * Math.max(way, rowing ? 0.75 : 0) * HANDLING.rudder;
+      const rate = this.aground > 0 ? 0 : this.anchored ? (this.weighT > 0 ? 0 : (this.rudder * HANDLING.spring * (0.35 + 0.65 * this.crewR)) / this.mass ** 0.7) : this.rudder * sp.turn * Math.max(way, this.manned ? HANDLING.pivot : 0) * HANDLING.rudder;
       this.yaw += (rate - this.yaw) * Math.min(1, dt / (0.35 * m));
       this.heading = wrap(this.heading + this.yaw * dt);
       this.speed *= 1 - Math.abs(this.rudder) * HANDLING.drag * m * dt;
@@ -179,11 +202,11 @@ export class Ship {
       this.offT -= dt;
       if (this.weighT > 0 && (this.weighT -= dt) <= 0) this.anchored = false;
       if (sp.oars) {
-        // sprinting spends the oarsmen fast, rowing slowly; resting brings them back. Spent, they stop until they have their breath
-        const resting = held || this.oar === 0 || this.spent;
-        this.stamina = clamp(this.stamina + dt * (resting ? 0.05 : this.oar === 2 ? -0.045 : -0.0015), 0, 1);
-        if (!this.spent && this.stamina <= 0 && this.oar) this.spent = true;
-        else if (this.spent && this.stamina >= 0.35) this.spent = false;
+        // sprinting spends the oarsmen; anything else gets their breath back. Spent, they stop until they have it
+        const sprinting = !held && this.sprinting;
+        this.stamina = clamp(this.stamina + dt * (sprinting ? -OARS.drain : OARS.refill), 0, 1);
+        if (!this.spent && this.stamina <= 0 && sprinting) this.spent = true;
+        else if (this.spent && this.stamina >= OARS.spent) this.spent = false;
       }
       // carrying full sail in a gale tears it
       if ((world.wind.str ?? 1) > 1.3 && this.sailLevel === TOP && !held) this.sails = Math.max(0, this.sails - 0.9 * dt);

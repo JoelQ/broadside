@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WorldView } from './world.js';
 import { FX, Sfx } from './fx.js';
 import { ShipView } from './shipview.js';
-import { AMMO, AMMO_KEYS, CAL, SAILS, TOP, noGoHalf, wrap, clamp, pointOfSail } from './ship.js';
+import { AMMO, AMMO_KEYS, CAL, SAILS, STROKES, TOP, noGoHalf, wrap, clamp, pointOfSail } from './ship.js';
 import { ENEMIES, kitCost, SHOPS, REPAIR } from './data.js';
 import { HULLS } from './fleet.js';
 import { buildHarbor, rowboat, barrel, crate } from './harbor.js';
@@ -78,7 +78,7 @@ function arcsOf(ship) {
   const grp = new THREE.Group(), sides = {}, color = ship.isPlayer ? 0xffffff : ship.side ? 0xff4a3a : 0x7ab8ff;
   for (const side of ship.sides) {
     const m = new THREE.Mesh(arcGeo(ship.bat[side].arc), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false, depthTest: false, side: THREE.DoubleSide, fog: false }));
-    m.rotation.y = side === 'stbd' ? Math.PI : side === 'bow' ? -Math.PI / 2 : 0;
+    m.rotation.y = side === 'stbd' ? Math.PI : side === 'bow' ? -Math.PI / 2 : side === 'stern' ? Math.PI / 2 : 0;
     m.renderOrder = 2;
     sides[side] = m; grp.add(m);
   }
@@ -230,9 +230,10 @@ function battleHud() {
   noGo.geometry.dispose(); noGo.geometry = noGoGeo(noGoHalf(G.player.spec));
   $('bars').classList.remove('on');
   buildAmmoBar(); setupHudNames();
-  $('bBow').classList.toggle('hidden', !G.player.bat.bow);
+  $('bBow').classList.toggle('hidden', !G.player.bat.bow); $('bStern').classList.toggle('hidden', !G.player.bat.stern);
+  const oared = !!G.player.spec.oars; $('tbUp').textContent = oared ? 'Oars +' : 'Sail +'; $('tbDn').textContent = oared ? 'Oars −' : 'Sail −';
   $('bPort').classList.toggle('hidden', !G.player.bat.port); $('bStbd').classList.toggle('hidden', !G.player.bat.stbd);
-  $('oars').classList.toggle('hidden', !G.player.spec.oars); $('tbOar').classList.toggle('hidden', !G.player.spec.oars);
+  $('oars').classList.toggle('hidden', !G.player.spec.oars); $('sailBars').classList.toggle('hidden', oared); $('oarDial').classList.toggle('hidden', !oared); $('pSailRow').classList.toggle('hidden', oared); $('tbOar').classList.toggle('hidden', !oared); // an oared ship has no canvas to watch
 }
 function target(e, range) {
   BOARD_RANGE = range;
@@ -317,7 +318,7 @@ function setMode(m) { // which layer of interface is up: battle, melee, port, or
 function buildAmmoBar() {
   $('ammo').innerHTML = AMMO_KEYS.map((k, i) => `<div class="slot" data-ammo="${k}" title="${AMMO[k].tip}"><kbd>${i + 1}</kbd><svg viewBox="0 0 26 26">${ICON[k]}</svg><div class="n">${AMMO[k].name}</div><div class="c"></div></div>`).join('');
 }
-const gunLine = (s) => s.isFort ? `${s.guns} of ${s.gunsMax} ${s.cal.name} guns firing` : `${s.spec.guns * 2} ${(s.bat.port || s.main).cal.name} guns` + (s.spec.bow ? ` · ${s.spec.bow.n} ${s.bat.bow.cal.name} bow guns` : '');
+const gunLine = (s) => s.isFort ? `${s.guns} of ${s.gunsMax} ${s.cal.name} guns firing` : [s.spec.guns ? `${s.spec.guns * 2} ${(s.bat.port || s.main).cal.name} guns` : '', s.spec.bow ? `${s.spec.bow.n} ${s.bat.bow.cal.name} bow guns` : '', s.spec.stern ? `${s.spec.stern.n} ${s.bat.stern.cal.name} stern gun${s.spec.stern.n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
 function setupHudNames() {
   const p = G.player, e = G.enemy;
   $('pName').textContent = p.spec.name; $('pSub').textContent = `${p.spec.cls} · ${gunLine(p)}`;
@@ -349,7 +350,7 @@ function placeArcs(ship, on) {
   a.grp.position.set(ship.pos.x, 1.3, ship.pos.z); a.grp.rotation.y = ship.heading;
   for (const k in a.sides) a.sides[k].scale.setScalar(ship.range(ship.ammo, k));
 }
-const BAT_EL = { port: 'bPort', stbd: 'bStbd', bow: 'bBow' };
+const BAT_EL = { port: 'bPort', stbd: 'bStbd', bow: 'bBow', stern: 'bStern' };
 // a thin green line under an oared ship's name: her oarsmen's wind. Red when they are spent
 function oarBar(el, s) { const on = !!s.spec.oars && s.active; el.classList.toggle('on', on); if (on) { el.classList.toggle('spent', !!s.spent); el.firstChild.style.width = s.stamina * 100 + '%'; } }
 function updatePips(p, battle) {
@@ -377,7 +378,7 @@ function updateHUD(dt) {
     arrowHold.rotation.y = world.wind.dir - Math.PI / 2; // arrow sits downwind of you, pointing the way the wind blows
     arrowHold.scale.setScalar(0.45 + 0.55 * Math.min(1.4, world.wind.str));
     const stalled = Math.abs(wrap(p.heading - world.wind.dir)) > Math.PI - noGoHalf(p.spec);
-    noGo.visible = world.wind.str > 0.3 || !p.spec.oars;
+    noGo.visible = !p.spec.oars; // the wind has no eye for a galley
     noGo.material.opacity = stalled ? 0.5 + 0.2 * Math.sin(G.t * 9) : 0.3;
   }
   const boardable = e && e.side !== p.side && !e.sinking && (e.active || G.sc.boardWrecks) && e.out !== 'captured';
@@ -419,7 +420,7 @@ function updateHUD(dt) {
   if (++hudTick % 4) return;
   setBars('p', p);
   $('ePanel').style.visibility = e ? '' : 'hidden';
-  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 && !s.isFort ? 'Taking on water' : '', s.sailR < 0.3 && !s.isFort ? 'Rigging in tatters' : ''].filter(Boolean).join(' · ');
+  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 && !s.isFort ? 'Taking on water' : '', s.sailR < 0.3 && !s.isFort && !s.spec.oars ? 'Rigging in tatters' : ''].filter(Boolean).join(' · ');
   $('pStatus').textContent = st(p);
   const ob = G.sc.objective, obT = typeof ob === 'function' ? ob() : ob || '';
   if ($('objText').textContent !== obT) $('objText').textContent = obT;
@@ -444,16 +445,18 @@ function updateHUD(dt) {
   });
   const off = wrap(p.heading - world.wind.dir), lv = p.sailLevel;
   $('knots').textContent = (p.speed * 0.9).toFixed(1);
-  $('sailName').textContent = SAILS[lv].name;
-  [...$('sailBars').children].forEach((el, i) => el.classList.toggle('on', i < lv));
+  $('sailName').textContent = p.spec.oars ? (p.spent ? 'Oarsmen spent' : p.sprinting ? (p.oar > 0 ? 'Sprinting' : 'Sprinting astern') : STROKES[p.stroke + 1]) : SAILS[lv].name;
+  // under sail: bars up to the sail set. Under oars: astern / hold / ahead, the stroke lit, doubled and gold at a sprint
+  if (p.spec.oars) [...$('oarDial').children].forEach((el, i) => { const on = !p.spent && i === p.stroke + 1; el.classList.toggle('on', on); el.classList.toggle('sprint', on && p.sprinting); el.textContent = on && p.sprinting ? ['◀◀', '', '▶▶'][i] : ['◀', '■', '▶'][i]; });
+  else [...$('sailBars').children].forEach((el, i) => el.classList.toggle('on', i < lv));
   const pos = pointOfSail(off, p.spec.point), wn = world.windName();
-  $('pos').textContent = p.aground > 0 ? 'Aground!' : pos === 'In irons' && world.wind.str > 0.3 && !p.oarSpeed(world) ? 'In irons!' : '';
+  $('pos').textContent = p.aground > 0 ? 'Aground!' : pos === 'In irons' && world.wind.str > 0.3 && !p.spec.oars ? 'In irons!' : '';
   $('windName').textContent = wn === 'Breeze' ? '' : wn; $('windName').className = wn === 'Gale' ? 'bad' : '';
-  if (p.spec.oars) { $('oarName').textContent = p.spent ? 'Spent — resting' : ['Oars shipped', 'Rowing', 'Sprinting'][p.oar] + (p.stamina < 0.3 && p.oar ? ', tiring' : ''); $('stam').style.width = p.stamina * 100 + '%'; }
+  if (p.spec.oars) { $('oarName').textContent = 'Oarsmen: ' + (p.spent ? 'spent, they need their breath' : p.sprinting ? (p.stamina < 0.3 ? 'tiring fast' : 'spending their wind') : p.stamina < 1 ? 'getting their wind back' : 'fresh · hold Shift to sprint'); $('stam').style.width = p.stamina * 100 + '%'; }
   drawRadar(p, e);
   if (!e) { $('boardGo').classList.add('hidden'); return; }
   setBars('e', e);
-  $('eOarRow').classList.toggle('hidden', !e.spec.oars);
+  $('eOarRow').classList.toggle('hidden', !e.spec.oars); $('eSailRow').classList.toggle('hidden', !!e.spec.oars);
   if (e.spec.oars) { $('eOar').style.width = e.stamina * 100 + '%'; $('eOarRow').classList.toggle('spent', !!e.spent); $('eOarN').textContent = e.spent ? 'spent' : e.stamina < 0.3 ? 'tiring' : ''; }
   if (battle) { tag.querySelector('.d').textContent = `${e.name} · ${Math.round(dist)} yds`; tag.querySelector('.h i').style.width = (e.isFort ? e.gunsR : e.hullR) * 100 + '%'; oarBar(tag.querySelector('.st'), e); }
   $('eStatus').textContent = [e.active ? AMMO[e.ammo].long : e.out === 'captured' ? 'Taken' : e.out === 'silenced' ? 'Silenced' : e.out === 'blown' ? 'Blown up' : 'Out of the fight', st(e)].filter(Boolean).join(' · ');
@@ -492,7 +495,7 @@ function drawRadar(p, e) {
   x.save(); x.beginPath(); x.arc(0, 0, R, 0, 7); x.clip();
   const pt = (wx, wz) => { const dx = wx - p.pos.x, dz = wz - p.pos.z, s = Math.sin(p.heading), co = Math.cos(p.heading); return [-(dx * co - dz * s) * k, -(dx * s + dz * co) * k]; };
   const up = wrap(world.wind.dir + Math.PI - p.heading), sa = -Math.PI / 2 - up;
-  x.fillStyle = 'rgba(220,80,60,.2)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, sa - noGoHalf(p.spec), sa + noGoHalf(p.spec)); x.fill();
+  if (!p.spec.oars) { x.fillStyle = 'rgba(220,80,60,.2)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, sa - noGoHalf(p.spec), sa + noGoHalf(p.spec)); x.fill(); } // the wind has no eye for a galley
   x.fillStyle = 'rgba(143,224,207,.35)';
   for (const sh of world.shoals) { x.beginPath(); const P = sh.shape.pts; for (let i = 0; i < P.length; i += 2) { const [ix, iy] = pt(P[i][0], P[i][1]); if (i) x.lineTo(ix, iy); else x.moveTo(ix, iy); } x.closePath(); x.fill(); }
   x.fillStyle = '#8c8266';
@@ -505,7 +508,7 @@ function drawRadar(p, e) {
     if (d > R - 6) { zx *= (R - 6) / d; zy *= (R - 6) / d; x.fillStyle = '#9dff9a'; x.beginPath(); x.arc(zx, zy, 6, 0, 7); x.fill(); }
     else { x.beginPath(); x.arc(zx, zy, Math.max(5, z.r * k), 0, 7); x.stroke(); }
   }
-  for (const [side, a0] of [['port', Math.PI], ['stbd', 0], ['bow', -Math.PI / 2]]) {
+  for (const [side, a0] of [['port', Math.PI], ['stbd', 0], ['bow', -Math.PI / 2], ['stern', Math.PI / 2]]) {
     if (!p.bat[side]) continue;
     x.fillStyle = p.reload[side] <= 0 ? 'rgba(255,214,110,.22)' : 'rgba(255,110,90,.1)';
     x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, p.range(p.ammo, side) * k, a0 - p.bat[side].arc, a0 + p.bat[side].arc); x.fill();
@@ -541,8 +544,8 @@ const KEYS_HTML = `<div class="keys">
   <div><kbd>1</kbd>–<kbd>4</kbd> round · chain · grape · heated</div><div><kbd>B</kbd> board when alongside</div>
   <div><kbd>V</kbd> camera</div><div><kbd>P</kbd> pause · <kbd>M</kbd> mute</div>
   <div><kbd>T</kbd> next target</div><div><kbd>G</kbd> anchor: hold still, steady guns, A / D swing her round</div>
-  <div><kbd>R</kbd> oars: rest · row · sprint</div><div><kbd>F</kbd> fire the bow guns</div></div>
-  <div class="touchKeys">◀ ▶ rudder · Sail + / − · FIRE shoots whichever side bears<br>Tap PORT or STBD to fire one side · tap a shot to load it<br>Drag the sea to look around · pinch to zoom · tap the oars line to row</div>`;
+  <div><kbd>W</kbd><kbd>S</kbd> on a galley: back water · hold · row; hold <kbd>Shift</kbd> to sprint either way</div><div><kbd>F</kbd> <kbd>C</kbd> fire the bow / stern guns</div></div>
+  <div class="touchKeys">◀ ▶ rudder · Sail + / − · FIRE shoots whichever side bears<br>Tap PORT or STBD to fire one side · tap a shot to load it<br>Drag the sea to look around · pinch to zoom · on a galley, hold Sprint to sprint</div>`;
 function showTitle(saved) {
   showScreen(`<div id="titleWrap"><h1>Broadside</h1><div class="tag">The war for Candia. An island captain, two flags to choose from.</div>
     <div class="rowc">${saved ? `<button class="btn big" data-act="camp:continue">Continue the campaign</button><button class="btn" data-act="camp:new">New campaign</button>` : `<button class="btn big" data-act="camp:new">Begin the campaign</button>`}
@@ -615,10 +618,10 @@ function renderPort() {
   if (G.shop.startsWith('ship:')) {
     // another ship of yours: compare her with the one you are sailing, bar for bar
     const id = A.sid(G.shop.slice(5)), h = A.hullSpec(id), cur = A.hullSpec(G.ship);
-    const val = { hull: (x) => x.hull, guns: (x) => x.guns + (x.bow ? x.bow.n / 2 : 0), reach: (x) => 250 * CAL[x.bow && x.bow.main ? x.bow.cal : x.cal].range, rate: (x) => 60 / (x.reload * CAL[x.cal].reload), crew: (x) => x.crew, speed: (x) => x.speed, turn: (x) => x.turn };
+    const val = { hull: (x) => x.hull, guns: (x) => x.guns + ((x.bow ? x.bow.n : 0) + (x.stern ? x.stern.n : 0)) / 2, reach: (x) => 250 * CAL[x.bow && x.bow.main ? x.bow.cal : x.cal].range, rate: (x) => 60 / (x.reload * CAL[x.cal].reload), crew: (x) => x.crew, speed: (x) => x.speed, turn: (x) => x.turn };
     const row = (label, k, max, txt) => `<div class="cmp"><span>${label}</span><div class="t"><i style="width:${(val[k](h) / max) * 100}%"></i><u style="left:${(val[k](cur) / max) * 100}%"></u></div><b>${txt || ''}</b></div>`;
     box.innerHTML = `<h3>${h.name}<button class="x" data-act="closeshop">✕</button></h3><div class="role">${h.cls} · <b>${A.kitOf(id).name}</b>. ${A.roleOf(id)}</div>
-      ${row('Hull', 'hull', 900, h.hull)}${row('Guns', 'guns', 18, h.guns * 2 + (h.bow ? h.bow.n : 0))}${row('Reach', 'reach', 310, CAL[h.bow && h.bow.main ? h.bow.cal : h.cal].name)}${row('Loading', 'rate', 14)}${row('Crew', 'crew', 220, h.crew)}${row('Speed', 'speed', 16)}${row('Helm', 'turn', 0.8)}
+      ${row('Hull', 'hull', 900, h.hull)}${row('Guns', 'guns', 18, h.guns * 2 + (h.bow ? h.bow.n : 0) + (h.stern ? h.stern.n : 0))}${row('Reach', 'reach', 310, CAL[h.bow && h.bow.main ? h.bow.cal : h.cal].name)}${row('Loading', 'rate', 14)}${row('Crew', 'crew', 220, h.crew)}${row('Speed', 'speed', 16)}${row('Helm', 'turn', 0.8)}
       <div class="role">Draws ${h.D.toFixed(1)}${h.oars ? ' · oars' : ''}${cam && CAMP.crewFor(h) < h.crew ? ` · <b>short-handed</b>: you can man her with ${CAMP.crewFor(h)} of ${h.crew}` : ''}</div>
       <div class="role"><u class="mk"></u> marks the ${cur.name}. Fittings stay with each ship; your shot comes with you.</div>
       <div class="rowc" style="margin-top:8px"><button class="btn" data-act="cmd:${id}">Take command</button></div>`;
@@ -701,7 +704,7 @@ document.addEventListener('click', (e) => {
   if (d.fs) toggleFull();
   else if (d.act) act(d.act);
   else if (d.ammo) { G.rec.input(String(AMMO_KEYS.indexOf(d.ammo) + 1)); A.selectAmmo(d.ammo); } // recorded as the key that does the same
-  else if (d.fire) { G.rec.input({ port: 'q', stbd: 'e', bow: 'f' }[d.fire]); A.fire(G.player, d.fire); }
+  else if (d.fire) { G.rec.input({ port: 'q', stbd: 'e', bow: 'f', stern: 'c' }[d.fire]); A.fire(G.player, d.fire); }
   else if (d.spot) { G.shop = G.shop === d.spot ? null : d.spot; sfx.init(); sfx.ui(); renderPort(); }
   else if (d.tapkey) tap(d.tapkey);
 });
