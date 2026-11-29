@@ -8,7 +8,9 @@ import { ribbon } from './shore.js';
 // several fights with a pause between. A leg is one scene. `build(c)` returns a scenario:
 //   env, wind { dir, str, steady }, islands [{ x, z, r }], seedIslands [seed, n], shoals [{ outline, depth, rough? }] (see makeShoal in coast.js),
 //   current(x, z) -> [vx, vz], zones [{ name, x, z, r }], player { x, z, h, speed },
-//   ships [{ id, spec, side, x, z, h, o }], objective, tip, check(S) -> 'won' | 'failed' | null, events [{ t, fn(S) }]
+//   ships [{ id, spec, side, x, z, h, o }], objective, tip, check(S) -> 'won' | 'failed' | null, events [{ t, fn(S) }],
+//   clock(S) -> { at, label, good? } | null: a deadline the player is racing (good: one they are holding out for),
+//     or { frac, label } for a race that isn't on the clock (frac runs from 1 down to 0), shown as a countdown ("Dark in 0:42") until battle time `at`
 // Headings: 0 is +z ("north"), PI/2 is +x ("east"). wind.dir is where the wind blows to.
 // c: { side, foe, own, rnd, has(officer), carry } — side is 'venice' | 'ottoman' | null (prologue).
 const PI = Math.PI;
@@ -59,13 +61,15 @@ const theRun = {
       ],
       objective: () => { const S = c.S; if (!S) return ''; return S.flag.alarm ? 'The patrol is under way. Reach the harbour, beat the patrol, or take one of them and sail in under her colours' : S.flag.seen ? 'The picket is rowing to warn the patrol: catch her, or be quick' : 'Bring the powder into Candia. The patrol off the harbour has not seen you yet'; },
       tip: 'The pale water is shoal: a ship that draws less than you floats over it, one that draws more sticks. Rocks in the water are reef, and nothing floats over those.',
+      // the patrol gets under way at 200s whatever you do (see check); once the picket has seen you, the race is her row to the patrol
+      clock: (S) => { if (S.flag.alarm) return null; const k = S.by.picket; if (!S.flag.seen || k.out) return { at: 200, label: 'Patrol stirs' }; return { frac: (Math.hypot(k.pos.x - patrol[0], k.pos.z - patrol[1]) - 110) / S.flag.seenD, label: 'Picket rowing for the patrol' }; },
       events: [
         { t: 5, fn: (S) => S.say('Manolis: “The galliot is their picket. If she sees us, she runs for the patrol.”', '') },
       ],
       check: (S) => {
         const k = S.by.picket;
         // the picket's whole job is to warn the patrol: once she sees you she rows for it
-        if (!S.flag.seen && !k.out && (near(S, 'picket', 430) || k.hull < k.hullMax)) { S.flag.seen = true; k.ai.goTo = patrol; S.say('The picket has seen you, and she is rowing for the patrol'); }
+        if (!S.flag.seen && !k.out && (near(S, 'picket', 430) || k.hull < k.hullMax)) { S.flag.seen = true; S.flag.seenD = Math.max(1, Math.hypot(k.pos.x - patrol[0], k.pos.z - patrol[1]) - 110); k.ai.goTo = patrol; S.say('The picket has seen you, and she is rowing for the patrol'); }
         const warned = S.flag.seen && !k.out && Math.hypot(k.pos.x - patrol[0], k.pos.z - patrol[1]) < 110;
         if (warned) k.ai.goTo = null;
         if (!S.flag.alarm && (warned || near(S, 'heavy', 380) || near(S, 'brig', 380) || S.t > 200)) { S.flag.alarm = true; S.wake('heavy', warned ? 'The picket has reached the patrol: they are getting under way' : 'The patrol has seen you: they are getting under way'); S.wake('brig'); }
@@ -91,6 +95,7 @@ const theCove = {
       focus: 'powder',
       objective: () => { const S = c.S; if (!S) return ''; return S.flag.dark ? 'She is under way for the open sea: stop her before she is clear' : 'Deal with the powder ship before dark: take her, burn her or sink her'; },
       tip: 'The red arc is the battery. It cannot bear east of the anchorage. Powder and fire do not mix.',
+      clock: (S) => (S.flag.dark ? null : { at: 150, label: 'Dark' }),
       events: [
         { t: 5, fn: (S) => S.say('Manolis: “The battery is on the western point and looks south-west. It was built to stop ships coming the obvious way.”', '') },
         { t: 100, fn: (S) => S.say('The light is going. She will sail when it is gone.', '') },
@@ -145,8 +150,10 @@ const POOL = {
         { id: 'b', spec: pirate('sloop', 'Kounoupi', 'poor'), side: 1, x: -60, z: 30, h: PI },
       ],
       focus: 'a',
-      objective: 'The Kasırga lies at anchor with half her crew ashore: finish her before she can get under way',
+      objective: () => (c.S && c.S.flag.weighed ? 'The Kasırga is under way: finish her' : 'The Kasırga lies at anchor with half her crew ashore: finish her before she can get under way'),
       tip: 'At anchor she can only haul herself round slowly. Her lookout sloop will try to keep you busy.',
+      clock: (S) => (S.flag.weighed || S.by.a.out ? null : { at: 120, label: 'Under way' }),
+      events: [{ t: 120, fn: (S) => { const a = S.by.a; S.flag.weighed = true; if (a.out || !a.anchored) return; a.weighT = 3; S.say('The Kasırga is weighing anchor'); } }],
       check: (S) => (S.by.a.out ? 'won' : null),
     }),
   },
@@ -158,6 +165,7 @@ const POOL = {
       ships: [{ id: 'a', spec: pirate('merchantman', 'Chira', 'line', { captain: 'Lazaros', ai: { cuts: 0.75 } }), side: 1, x: 10, z: 175, h: PI / 2, o: { crew: 0.45, anchored: true } }],
       objective: () => (c.S && c.S.flag.back ? 'Her boats are back aboard: finish the Chira' : 'Lazaros’s men are ashore in the village: strike before the boats come back'),
       tip: 'She is at anchor with fewer than half her men aboard. That will not last.',
+      clock: (S) => (S.flag.back || S.by.a.out ? null : { at: 110, label: 'Boats back' }),
       events: [{ t: 110, fn: (S) => { const a = S.by.a; if (a.out) return; S.flag.back = true; a.crew = Math.max(a.crew, a.crewMax * 0.9); if (a.anchored) a.weighT = 3; S.say('Her boats are back: she is manned again, and weighing'); } }],
       check: (S) => (S.by.a.out ? 'won' : null),
     }),
@@ -215,8 +223,9 @@ const calm = {
         { id: 'g1', spec: shipSpec('galley', c.foe, c.names.galley1, 'line'), side: 1, x: -260, z: 430, h: PI - 0.5 },
         { id: 'g2', spec: shipSpec('galliot', c.foe, c.names.galley2, 'poor'), side: 1, x: 280, z: 400, h: PI + 0.5 },
       ],
-      objective: () => { const S = c.S; if (!S) return ''; return S.flag.breeze ? (galleysDone(S) ? 'The galleys are done with. Finish the tall ship, or slip away upwind to the north' : 'The breeze has brought one of their sailing ships. Deal with the galleys; then finish her or slip away upwind') : S.t > 95 ? 'Wind is coming from the north-east. Hold on' : 'No wind, and two galleys coming out under oars: live through the calm'; },
+      objective: () => { const S = c.S; if (!S) return ''; return S.flag.breeze ? (galleysDone(S) ? 'The galleys are done with. Finish the tall ship, or slip away upwind to the north' : 'The breeze has brought one of their sailing ships. Deal with the galleys; then finish her or slip away upwind') : galleysDone(S) ? 'The galleys are beaten, but the calm holds. Wait for the wind, and whatever it brings' : S.t > 95 ? 'Wind is coming from the north-east. Hold on' : 'No wind, and two galleys coming out under oars: live through the calm until the wind comes'; },
       tip: 'Without wind a sailing ship barely steers. G drops anchor: she holds still, her guns steady, and a spring on the cable lets A and D haul her broadside round.',
+      clock: (S) => (S.flag.breeze ? null : { at: 130, label: 'Breeze', good: true }),
       events: [
         { t: 14, fn: (S) => { const l = STORY.rivals[c.side]; if (l) S.say(l, ''); } }, // the rival from Powder for Candia
         { t: 6, fn: (S) => { if (!S.p.spec.oars) S.say('Manolis: “No steerage way. Anchor, and we can still swing her on the spring.”', ''); } },

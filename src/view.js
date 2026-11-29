@@ -324,7 +324,7 @@ function setupHudNames() {
   if (e) { $('eName').textContent = e.spec.name; $('eSub').textContent = `${e.spec.cls} · ${gunLine(e)}`; }
 }
 function ammoTip(k) { $('ammoTip').textContent = `${AMMO[k].long}: ${AMMO[k].tip}`; G.tipT = 3.5; }
-let hudTick = 0;
+let hudTick = 0, objB = -1;
 const rctx = $('radar').getContext('2d');
 function setBars(pre, s) {
   $(pre + 'Hull').style.width = s.hullR * 100 + '%'; $(pre + 'Sail').style.width = s.sailR * 100 + '%'; $(pre + 'Crew').style.width = s.crewR * 100 + '%';
@@ -411,8 +411,21 @@ function updateHUD(dt) {
   const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 ? 'Taking on water' : '', s.sailR < 0.3 && !s.spec.fixed ? 'Rigging in tatters' : ''].filter(Boolean).join(' · ');
   $('pStatus').textContent = st(p);
   const ob = G.sc.objective, obT = typeof ob === 'function' ? ob() : ob || '';
-  if ($('objective').textContent !== obT) $('objective').textContent = obT;
-  $('objective').classList.toggle('hidden', !obT || !battle);
+  if ($('objText').textContent !== obT) $('objText').textContent = obT;
+  const ck = battle && G.sc.clock ? G.sc.clock() : null;
+  $('objective').classList.toggle('hidden', (!obT && !ck) || !battle);
+  $('clock').classList.toggle('hidden', !ck);
+  if (ck) { // a deadline the player is racing: what happens, how long until it does, and a bar running down to it
+    // on the clock ("Dark in 0:42"), or a race with no clock (a ship rowing for somewhere): just the label and the bar
+    const timed = ck.frac == null, left = timed ? Math.max(0, ck.at - G.battleT) : 0, sec = Math.ceil(left), frac = timed ? left / ck.at : Math.min(1, Math.max(0, ck.frac));
+    const txt = timed ? `${ck.label} in ${(sec / 60) | 0}:${String(sec % 60).padStart(2, '0')}` : ck.label;
+    if ($('clockText').textContent !== txt) $('clockText').textContent = txt;
+    $('clockBar').style.width = frac * 100 + '%';
+    $('clock').classList.toggle('low', (timed ? left <= 20 : frac <= 0.2) && !ck.good); $('clock').classList.toggle('good', !!ck.good);
+  }
+  // short screens stack the toasts right under the objective box, however tall the objective and its clock make it
+  const ob1 = $('objective').classList.contains('hidden') ? 0 : Math.ceil($('objective').getBoundingClientRect().bottom) + 6;
+  if (ob1 !== objB) { objB = ob1; document.body.style.setProperty('--objB', ob1 + 'px'); }
   document.querySelectorAll('#ammo .slot').forEach((el) => {
     const k = el.dataset.ammo;
     el.classList.toggle('sel', k === p.ammo); el.classList.toggle('out', k !== 'round' && p.stock[k] <= 0);

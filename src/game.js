@@ -445,7 +445,8 @@ const prize = (e) => Math.round((e.spec.bounty * (1 + clamp(e.hullR, 0, 1))) / 1
 // A scenario is everything one fight needs: who is in it, what the sea and wind are doing, and
 // what counts as winning. The skirmish ladder makes one with a single pirate; campaign legs make their own.
 //   sc.check(dt)  -> an outcome string once the fight is decided
-//   sc.onOut(ship, how), sc.onEnd(outcome), sc.objective (text or function), sc.events [{ t, fn }], sc.zones [{ x, z, r, name }]
+//   sc.onOut(ship, how), sc.onEnd(outcome), sc.objective (text or function), sc.events [{ t, fn }], sc.zones [{ x, z, r, name }],
+//   sc.clock() -> { at, label, good? } | { frac, label } | null: something that happens at battle time `at` that the player is racing (drawn as a countdown)
 function resetPlayerForBattle() {
   const p = G.player;
   p.reload = {}; for (const k of p.sides) p.reload[k] = 0;
@@ -486,6 +487,7 @@ function startScenario(def, c) {
   };
   const sc = { ...def, S, zones: [...(def.zones || [])], events: (def.events || []).map((e) => ({ t: e.t, fn: () => e.fn(S) })) };
   sc.check = () => { S.t = G.battleT; return def.check(S); };
+  if (def.clock) sc.clock = () => { S.t = G.battleT; return def.clock(S); };
   c.S = S;
   beginScenario(sc);
   world.setEnv(def.env || 'noon');
