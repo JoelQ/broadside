@@ -2,6 +2,7 @@ import { HULLS, OFFICERS, GALLEY_KIT, HANDS } from './fleet.js';
 import { KITS } from './data.js';
 import { MISSIONS, ORDER, LEG_POOL } from './missions.js';
 import { NAMES, SIDE_NAME } from './story.js';
+import { HUDLAB } from './hudlab.js';
 
 // Playtest tools. Only in the playtest build (`npm run build:playtest` -> dist/playtest.html): the public
 // build defines __PLAYTEST__ as false, so esbuild drops every call into this file and the file with them.
@@ -206,7 +207,7 @@ export const PT = {
       <button class="btn sm" data-act="pt:win">Win this fight</button><button class="btn sm" data-act="pt:lose">Lose this fight</button>
       <button class="btn sm" data-act="pt:take" ${G.enemy && !G.enemy.out && !G.enemy.spec.fixed ? '' : 'disabled'}>Take ${G.enemy ? G.enemy.name : 'target'} as a prize</button>
       <button class="btn sm" data-act="pt:heal">Repair, man and re-arm</button><button class="btn sm" data-act="pt:god">Unsinkable: ${G.ptGod ? 'on' : 'off'}</button>
-      <button class="btn sm" data-act="pt:speed">Time ×${sp} → ×${sp >= 8 ? 1 : sp * 2}</button><button class="btn sm" data-act="pt:open">Playtest panel</button><button class="btn sm" data-act="pt:rec">Record fights: ${recOn() ? 'on' : 'off'}</button><button class="btn sm" data-act="pt:copy:now" ${rec ? '' : 'disabled'}>Copy this fight so far</button></div>`;
+      <button class="btn sm" data-act="pt:speed">Time ×${sp} → ×${sp >= 8 ? 1 : sp * 2}</button><button class="btn sm" data-act="pt:open">Playtest panel</button><button class="btn sm" data-act="pt:rec">Record fights: ${recOn() ? 'on' : 'off'}</button><button class="btn sm" data-act="pt:copy:now" ${rec ? '' : 'disabled'}>Copy this fight so far</button><button class="btn sm" data-act="pt:hud">HUD: ${HUDLAB.name} → ${HUDLAB.next()}</button></div>`;
   },
   // recorder hooks, called by the game: when a fight begins and ends, every frame's time step, every key
   battleStart: () => recStart(),
@@ -236,6 +237,7 @@ export const PT = {
     if (a === 'offstage') { form.officers = OFF.slice(0, Math.max(0, ORDER.indexOf(form.at.split(':')[0]))); return render(); }
     if (a === 'fight' || a === 'brief' || a === 'port') return start(a);
     if (a === 'speed') { G.ptSpeed = (G.ptSpeed || 1) >= 8 ? 1 : (G.ptSpeed || 1) * 2; return E.act('resume'); }
+    if (a === 'hud') { HUDLAB.set(HUDLAB.next()); return E.act('resume'); } // a HUD pitch to try (hudlab.js)
     if (a === 'god') { G.ptGod = !G.ptGod; if (rec) rec.tampered = true; return E.act('resume'); }
     if (a === 'heal') { if (rec) rec.tampered = true; return resumeThen(heal); }
     if (a === 'rec') {

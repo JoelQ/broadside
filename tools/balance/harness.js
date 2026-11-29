@@ -308,7 +308,7 @@
     return { o, t: Math.round(t), hull: +P.hullR.toFixed(2), crew: +P.crewR.toFixed(2) };
   }
   window.H = {
-    applyDials, restoreDials,
+    applyDials, restoreDials, bot: routeBot, // bot: a scripted captain for G.bot (tools/shots/fight.mjs)
     // a whole mission, leg after leg, with damage carried and the watches spent where they are needed most:
     // { side, mission, hull, fit, routes: { [leg title]: steps }, maxT }
     cruise(cfg) {

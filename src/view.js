@@ -9,6 +9,7 @@ import { buildHarbor, rowboat, barrel, crate } from './harbor.js';
 import { HOMES } from './homes.js';
 import { CAMP } from './campaign.js';
 import { PT } from './playtest.js';
+import { HUDLAB } from './hudlab.js';
 import { portrait, speakerOf, captainFace } from './portraits.js';
 import { dialogShown, dialogOpen, dialogLast, dialogAct } from './dialog.js';
 import { works, wall, tower, town, minaret, dome, campanile, mole, lantern, arsenal, yard, lighters, bastion, smoke, blaze, palazzo, basilica, careened, tents } from './works.js';
@@ -780,7 +781,7 @@ function frame(dt) {
   worldView.update(dt, camera.position);
   worldView.updateStreaks(dt, home ? harbor.focus : p.pos);
   worldView.updateFeatures(dt, home ? harbor.focus : p.pos);
-  if (now === 'battle' || now === 'boarding' || now === 'ending') updateHUD(dt);
+  if (now === 'battle' || now === 'boarding' || now === 'ending') { updateHUD(dt); if (__PLAYTEST__) HUDLAB.frame(hudTick); }
   else { for (const s of G.ships) if (s.arcs) s.arcs.grp.visible = false; windRing.visible = boardRing.visible = false; if ($('pips').firstChild) updatePips(p, false); }
   if (now === 'boarding') updateMelee();
   if (now === 'port') updatePortUI();
@@ -799,6 +800,7 @@ export const VIEW = {
     worldView = new WorldView(scene, world);
     keys = A.keys;
     G.view = { renderer, scene, camera, world: worldView, frame, views };
+    if (__PLAYTEST__) { document.head.insertAdjacentHTML('beforeend', `<style>${HUDLAB.css}</style>`); HUDLAB.install(g, project); } // HUD pitches to try
   },
   toast, floater, addShip, dropShip, showShip, addBall, dropBall, target, zones, coach, ammoTip,
   works: scenery,
