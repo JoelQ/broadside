@@ -1,47 +1,67 @@
-import * as THREE from 'three';
-import { Batch } from './geo.js';
-import { flagTexture } from './model.js';
+import { Ship } from './ship.js';
 
-// A shore battery or sea fort, built to answer the same questions as a ship model: where its
-// muzzles are, how tall it is, what flag it flies. spec.B is the width of its footprint,
-// spec.D the height of the gun platform, spec.bow the battery (it fires "ahead", along its heading).
-const STONE = 0xb9ab8c, DARK = 0x8f8268, IRON = 0x1c1c1e;
-export function buildFortModel(spec) {
-  const group = new THREE.Group(), S = new Batch();
-  const R = spec.B / 2, H = spec.D, n = spec.bow.n, arc = spec.bow.arc || 0.8, sq = spec.shape === 'square';
-  // rock footing, walls, platform
-  S.cyl(R * 1.25, R * 1.5, 2.4, 0x7d7462, 0, 0, 0, 10);
-  if (sq) { S.box(R * 2, H, R * 2, STONE, 0, H / 2, 0); S.box(R * 2.08, 0.6, R * 2.08, DARK, 0, H * 0.72, 0); }
-  else { S.cyl(R * 0.94, R, H, STONE, 0, H / 2, 0, 14); S.cyl(R * 0.97, R * 0.97, 0.6, DARK, 0, H * 0.72, 0, 14); }
-  // parapet with merlons all round, guns through the embrasures facing ahead
-  const m = sq ? 16 : 18;
-  for (let i = 0; i < m; i++) {
-    const a = (i / m) * Math.PI * 2, k = sq ? 1 / Math.max(Math.abs(Math.sin(a)), Math.abs(Math.cos(a))) : 1;
-    S.box(R * 0.24, 1.5, 1.1, STONE, Math.sin(a) * R * 0.94 * k, H + 0.75, Math.cos(a) * R * 0.94 * k, 0, a);
+// A shore battery or sea fort: the rules. (Its model is fortview.js.)
+// A fort is not a ship that cannot move. It has guns mounted on carriages behind embrasures and a garrison to serve
+// them; it has no rig and nothing to sink. So it is fought differently:
+// - What silences it is its guns. Every solid hit batters the gun nearest where it lands (its carriage, its
+//   embrasure, the parapet in front of it), and a gun battered enough is dismounted. It fires only the guns still
+//   mounted, so each one you knock out takes a ball out of its every volley. Masonry turns most of a ball aside:
+//   light shot does little, heavy shot a lot.
+// - Its gunners stand behind a parapet, so grapeshot finds few of them. Chain shot has nothing to cut.
+// - Stone does not burn: heated shot only fires its stores and gun carriages, but that empties its guns while the
+//   garrison fights the fire, and a fire is what reaches a magazine.
+// It is silenced when its last gun is dismounted or its garrison is too thin to serve the guns.
+// In a fort's spec (fleet.js FORTS) `crew` is its garrison, `bow` its one battery and `gun` how much battering
+// each of its guns takes before it is dismounted.
+export const FORT = {
+  // how much of the damage a ball would do a ship's side reaches a gun behind masonry, by weight of ball
+  stone: { light: 0.63, medium: 0.7, heavy: 0.75 },
+  grape: 0.4, // share of the men grape would kill on an open deck that it finds behind a parapet
+  ignite: 1, // share of heated shot that finds something to burn, against a ship's
+  silent: 0.2, // a garrison below this share of its strength cannot serve the guns
+};
+
+export class Fort extends Ship {
+  constructor(spec) {
+    super(spec, false);
+    this.isFort = true;
+    this.sails = this.sailsMax = 0; this.sailLevel = 0; this.speed = 0;
+    this.gunsMax = this.muzzles.bow.length;
+    this.gunHpMax = spec.gun || 30;
+    this.gunHp = new Array(this.gunsMax).fill(this.gunHpMax); // how much more battering each gun takes; 0 is dismounted
   }
-  const muzzles = { bow: [] };
-  for (let i = 0; i < n; i++) {
-    const a = n > 1 ? (i / (n - 1) - 0.5) * 2 * arc * 0.8 : 0, x = Math.sin(a) * R, z = Math.cos(a) * R, y = H * 0.8;
-    S.box(1.2, 0.9, 1.0, 0x0b0b0c, x * 0.99, y, z * 0.99, 0, a);
-    S.bar([x * 0.8, y, z * 0.8], [x * 1.08, y, z * 1.08], 0.34, IRON, 7, 0.24);
-    muzzles.bow.push(new THREE.Vector3(x * 1.1, y, z * 1.1));
+  get sailR() { return 0; } // no rig to shoot at
+  get rigCover() { return 0; }
+  get down() { return this.gunHp.map((h) => h <= 0); } // which guns are off their carriages
+  get guns() { return this.gunHp.reduce((n, h) => n + (h > 0 ? 1 : 0), 0); } // guns still mounted
+  get gunsR() { return this.gunsMax ? this.gunHp.reduce((a, h) => a + Math.max(0, h), 0) / (this.gunsMax * this.gunHpMax) : 0; } // the whole battery's state, for its bar
+  // the muzzles of the guns still mounted, by index
+  mounted() { const out = []; for (let i = 0; i < this.gunsMax; i++) if (this.gunHp[i] > 0) out.push(i); return out; }
+  // a ball lands at world point p and does dmg: it batters the mounted gun nearest it. Returns true if that dismounts it
+  batter(p, dmg, tmp) {
+    let best = -1, bd = 1e9;
+    for (const i of this.mounted()) { const m = this.toWorld(this.muzzles.bow[i], tmp), d = (m.x - p.x) ** 2 + (m.z - p.z) ** 2; if (d < bd) { bd = d; best = i; } }
+    if (best < 0) return false;
+    this.gunHp[best] -= dmg;
+    if (this.gunHp[best] <= 0) { this.gunHp[best] = 0; return true; }
+    return false;
   }
-  // a keep, and a door on the landward side
-  S.box(R * 0.7, 2.6, R * 0.7, DARK, 0, H + 1.3, -R * 0.2);
-  S.box(1.6, 2.4, 0.3, 0x3a2a1c, 0, 1.6, -R * (sq ? 1.01 : 0.99));
-  if (spec.hullId === 'koules') {
-    // the Rocca a Mare: rounded corners, a second storey on the landward half, St Mark's lions on its faces
-    for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { S.cyl(R * 0.32, R * 0.36, H + 2.4, STONE, x * R * 0.92, (H + 2.4) / 2 - 1.2, z * R * 0.92, 12); S.cyl(R * 0.35, R * 0.35, 0.6, DARK, x * R * 0.92, H + 1.3, z * R * 0.92, 12); }
-    S.box(R * 1.7, 6, R * 0.9, STONE, 0, H + 3, -R * 0.45); S.box(R * 1.78, 0.6, R * 0.98, DARK, 0, H + 6.1, -R * 0.45);
-    for (let i = 0; i < 6; i++) S.box(R * 0.14, 1.2, 0.9, STONE, (i / 5 - 0.5) * R * 1.6, H + 6.9, -R * 0.02);
-    for (const [x, z, a] of [[0, R * 1.005, 0], [R * 1.005, 0, Math.PI / 2], [-R * 1.005, 0, Math.PI / 2], [0, -R * 1.005, 0]]) { S.box(3.6, 3.2, 0.25, 0xa89060, x, H * 0.45, z, 0, a); S.box(2.6, 2.2, 0.3, 0xd8b04a, x, H * 0.45, z, 0, a); }
+  // begin a fight with only this share of its guns mounted, the dismounted ones spread along the battery
+  startWith(share) {
+    const n = this.gunsMax, k = n - Math.round(n * share);
+    for (let j = 0; j < k; j++) this.gunHp[Math.floor(((j + 0.5) * n) / k)] = 0;
   }
-  const mastH = H + (spec.hullId === 'koules' ? 15 : 9);
-  S.bar([0, H + 2.6, -R * 0.2], [0, mastH, -R * 0.2], 0.16, 0x74522f, 5, 0.1);
-  group.add(S.mesh());
-  const fw = 5, fg = new THREE.PlaneGeometry(fw, fw * 0.58, 8, 2); fg.translate(fw / 2, 0, 0);
-  const flag = new THREE.Mesh(fg, new THREE.MeshLambertMaterial({ map: flagTexture(spec), side: THREE.DoubleSide }));
-  flag.position.set(0, mastH - fw * 0.29, -R * 0.2);
-  group.add(flag);
-  return { group, yards: [], sails: [], booms: [], flag, muzzles, mats: null, decks: [], oars: null, mastH };
+  // loads, at half speed while a fire burns
+  update(dt, world, frozen) {
+    this.y = 0;
+    if (frozen || this.sinking > 0 || this.out) return;
+    for (const s of this.sides) if (this.reload[s] > 0) this.reload[s] = Math.max(0, this.reload[s] - dt * (this.fire > 0 ? 0.5 : 1));
+  }
+  float() { this.y = 0; }
+  // why it has fallen silent, or null while it can still fight
+  silencedBy() {
+    if (this.guns === 0) return 'dismounted';
+    if (this.crew < this.crewMax * FORT.silent) return 'garrison';
+    return null;
+  }
 }

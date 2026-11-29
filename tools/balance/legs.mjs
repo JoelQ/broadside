@@ -55,6 +55,7 @@ export const LEGS = [
   } },
   { name: 'm5O The mole', mission: 'm5', leg: 0, side: O, routes: {
     batter: [{ go: [200, -130], r: 40, sail: 2 }, { kill: 'battery', move: 'duel', ammo: 'round', anchor: true, anchorAt: 1.2 }],
+    batterClose: [{ go: [215, -40], r: 30, sail: 2 }, { kill: 'battery', move: 'duel', ammo: 'round', anchor: true, anchorAt: 0.75 }], // inside a brig's reach of it
     eastBurn: [{ go: [420, 20], r: 50 }, { go: [340, 140], r: 40 }, { kill: 'battery', move: 'kite', ammo: 'fire', range: 120 }],
     eastStorm: [{ go: [420, 20], r: 50 }, { go: [230, 95], r: 40 }, { kill: 'battery', move: 'duel', ammo: 'grape', board: 'rush' }],
     storm: [{ kill: 'battery', move: 'duel', ammo: 'grape', board: 'rush' }],

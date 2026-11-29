@@ -90,7 +90,7 @@ const theCove = {
       ships: [
         { id: 'guard', spec: shipSpec('brig', c.foe, c.names.brig, 'line'), side: 1, x: -30, z: -60, h: PI, o: { idle: true } },
         { id: 'powder', spec: shipSpec('merchantman', c.foe, c.names.powder, 'poor', { magazine: 0.12, ai: { cuts: 0.4, plan: 'round' } }), side: 1, x: 25, z: 250, h: PI / 2, o: { crew: 0.6, anchored: true } },
-        { id: 'battery', spec: shipSpec('battery', c.foe, 'The battery', 'line', { magazine: 0.05 }), side: 1, x: -95, z: 205, h: 3.6 },
+        { id: 'battery', spec: shipSpec('battery', c.foe, 'The battery', 'line'), side: 1, x: -95, z: 205, h: 3.6 },
       ],
       focus: 'powder',
       objective: () => { const S = c.S; if (!S) return ''; return S.flag.dark ? 'She is under way for the open sea: stop her before she is clear' : 'Deal with the powder ship before dark: take her, burn her or sink her'; },
@@ -315,7 +315,7 @@ const assaultMouth = {
       player: { x: -60, z: -560, h: 0.1, speed: 7 },
       ships: [
         koules(c, false),
-        { id: 'battery', spec: shipSpec('battery', c.foe, 'The mole battery', 'line', { magazine: 0.07, crew: 75 }), side: 1, x: MOLE_HEAD[0], z: MOLE_HEAD[1], h: PI + 0.3 },
+        { id: 'battery', spec: shipSpec('battery', c.foe, 'The mole battery', 'line', { crew: 75 }), side: 1, x: MOLE_HEAD[0], z: MOLE_HEAD[1], h: PI + 0.3 },
         { id: 'guard', spec: shipSpec('galliot', c.foe, c.names.picket, 'line'), side: 1, x: 60, z: 10, h: PI },
       ],
       focus: 'battery',
@@ -356,7 +356,7 @@ const flagDuel = (attacker) => ({
       player: { x: -40, z: -440, h: 0, speed: 6 },
       ships: [
         { id: 'flag', spec: shipSpec('flagship', c.foe, c.names.flag, 'line'), side: 1, x: 60, z: -20, h: PI, o: { crew: 0.7, hull: 0.65 } },
-        koules(c, !attacker, attacker ? { hull: 0.6, crew: 0.6 } : { hull: 0.35, crew: 0.4 }),
+        koules(c, !attacker, attacker ? { crew: 0.6, guns: 0.5 } : { crew: 0.4 }), // half its guns dismounted in the fight for the harbour (story.js)
       ],
       objective: attacker ? 'Their flagship stands between you and the harbour mouth. Finish her, and mind the sea fortress' : 'Their commander is coming in for the harbour mouth. Finish his flagship under what is left of the sea fortress’s guns',
       tip: attacker ? 'The sea fortress’s arc is drawn on the water. Fight her outside it if you can.' : 'The sea fortress still has a few guns. Draw him under them.',

@@ -2,6 +2,7 @@ import { Sea } from './sea.js';
 import { Ship, AMMO, AMMO_KEYS, CAL, SAILS, TOP, HANDLING, noGoHalf, wrap, clamp, polar, pointOfSail } from './ship.js';
 import { PLAYER_SPEC, ENEMIES, KITS, KIT_OF, kitCost, SHOPS, REPAIR } from './data.js';
 import { updateAI, newAI } from './ai.js';
+import { Fort, FORT } from './fort.js';
 import { HULLS, GRADE, OFFICERS, shipSpec, GALLEY_KIT } from './fleet.js';
 import { CAMP } from './campaign.js';
 import { steerTo } from './ai.js';
@@ -111,10 +112,11 @@ function buildPlayer(fresh) {
 }
 // every ship in the fight: side 0 is yours, side 1 the enemy's
 function addShip(spec, side, x, z, heading, o = {}) {
-  const s = new Ship({ seedSign: Math.random() < 0.5 ? -1 : 1, ...spec }, false);
+  const sp = { seedSign: Math.random() < 0.5 ? -1 : 1, ...spec }, s = spec.fixed ? new Fort(sp) : new Ship(sp, false);
   s.side = side; s.id = o.id || null; s.name = spec.name;
   s.pos.set(x, 0, z); s.heading = heading; s.speed = o.speed ?? (s.anchored || spec.fixed ? 0 : 6); s.sailLevel = o.sail ?? 2;
   if (o.hull != null) s.hull = s.hullMax * o.hull; if (o.sails != null) s.sails = s.sailsMax * o.sails; if (o.crew != null) s.crew = Math.round(s.crewMax * o.crew);
+  if (o.guns != null && s.isFort) s.startWith(o.guns);
   s.ai = o.noAI ? null : newAI();
   if (spec.fixed) world.islands.push((s.rock = { x, z, r: spec.B * 0.5 + 1, h: spec.D, soft: true }));
   V.addShip(s); G.ships.push(s);
@@ -172,18 +174,21 @@ const said = {};
 function toastOnce(key, gap, ...a) { if ((said[key] || -99) + gap > G.t) return; said[key] = G.t; toast(...a); }
 const _v = new Vec3(), _m = new Vec3(), _l = new Vec3();
 // Damage is summed per volley and shown once, so you can read what a broadside did.
-function tally(ship, hull, sail, crew, rake, pos) {
-  const a = ship.acc || (ship.acc = { hull: 0, sail: 0, crew: 0, rake: false, t: 0, pos: new Vec3() });
-  if (a.t <= 0) { a.t = 0.55; a.hull = a.sail = a.crew = 0; a.rake = false; }
-  a.hull += hull; a.sail += sail; a.crew += crew; a.rake = a.rake || rake; a.pos.copy(pos);
+// On a fort: the guns knocked off their carriages, and its garrison.
+function tally(ship, hull, sail, crew, rake, pos, guns = 0, battery = 0) {
+  const a = ship.acc || (ship.acc = { hull: 0, sail: 0, crew: 0, guns: 0, battery: 0, rake: false, t: 0, pos: new Vec3() });
+  if (a.t <= 0) { a.t = 0.55; a.hull = a.sail = a.crew = a.guns = a.battery = 0; a.rake = false; }
+  a.hull += hull; a.sail += sail; a.crew += crew; a.guns += guns; a.battery += battery; a.rake = a.rake || rake; a.pos.copy(pos);
 }
 function flushTally(ship, dt) {
   const a = ship.acc;
   if (!a || a.t <= 0 || (a.t -= dt) > 0) return;
-  const parts = [];
+  const parts = [], fort = ship.isFort;
   if (a.hull >= 1) parts.push(`−${Math.round(a.hull)} hull`);
   if (a.sail >= 1) parts.push(`−${Math.round(a.sail)} sails`);
-  if (a.crew >= 1) parts.push(`−${Math.round(a.crew)} crew`);
+  if (a.battery >= 1) parts.push(`−${Math.round(a.battery)} strength`);
+  if (a.guns >= 1) parts.push(a.guns > 1 ? `${a.guns} GUNS DISMOUNTED` : 'GUN DISMOUNTED');
+  if (a.crew >= 1) parts.push(`−${Math.round(a.crew)} ${fort ? 'garrison' : 'crew'}`);
   if (!parts.length) return;
   a.pos.y = ship.y + ship.mastH * 0.6;
   floater((a.rake ? 'RAKE!  ' : '') + parts.join('  '), (ship.isPlayer ? 'bad' : 'good') + (a.rake ? ' rake' : ''), a.pos);
@@ -228,7 +233,7 @@ function clearShot(a, b) {
 }
 const aiApi = { fire: (s, side) => fire(s, side), clearShot: (a, b) => clearShot(a, b), shotSpeed: (s) => AMMO[s.ammo].speed, reach: (a, b) => reach(a, b), strength: (s) => strength(s), inArc: (a, side, b, k) => inArc(a, side, b, k) };
 function fire(ship, side) {
-  if (!ship.bat[side] || ship.reload[side] > 0 || ship.sinking > 0 || ship.struck) return false;
+  if (!ship.bat[side] || ship.reload[side] > 0 || ship.sinking > 0 || ship.struck || (ship.isFort && !ship.guns)) return false;
   // while two ships are grappled nobody fires into the tangle, but the rest of the fight goes on
   const b = G.bd;
   if (G.state === 'boarding' ? ship === G.player || ship === b.foe || ship.target === G.player || ship.target === b.foe : G.state !== 'battle') return false;
@@ -237,8 +242,9 @@ function fire(ship, side) {
   if (ship.isPlayer && !(tgt && tgt.active && inArc(ship, side, tgt, 1.12))) tgt = nearest(ship, foesOf(ship).filter((o) => inArc(ship, side, o, 1.12))) || tgt;
   let ammo = ship.ammo;
   if (ammo !== 'round') { if (ship.stock[ammo] <= 0) ammo = ship.ammo = 'round'; else ship.stock[ammo]--; }
-  const n = ship.muzzles[side].length, volley = ++G.volley;
-  for (let i = 0; i < n; i++) G.pending.push({ t: i * 0.075 + rng() * 0.07, ship, side, i, ammo, volley, tgt });
+  // a fort fires only the guns still on their carriages
+  const guns = ship.isFort ? ship.mounted() : ship.muzzles[side].map((_, i) => i), volley = ++G.volley;
+  guns.forEach((i, k) => G.pending.push({ t: k * 0.075 + rng() * 0.07, ship, side, i, ammo, volley, tgt }));
   ship.startReload(side);
   if (ammo !== 'round' && ship.stock[ammo] <= 0) {
     ship.ammo = 'round';
@@ -289,28 +295,31 @@ function hullHit(b, ship) {
   let m = b.dmg, rake = 0;
   // a raking shot ploughs the whole length of the deck, so the longer the ship the worse it is
   if (Math.abs(d) > 0.78 && !ship.spec.fixed) { rake = (d > 0 ? 1.8 : 1.5) * clamp(ship.spec.L / 30, 0.8, 1.5); m *= rake; }
-  // masonry shrugs off light shot: a battery is battered down by weight of metal
-  if (ship.spec.fixed) m *= [0.35, 0.7, 1.1][['light', 'medium', 'heavy'].indexOf(b.cal.name)];
-  const hd = A.hull * m, sd = b.ammo !== 'chain' ? Math.min(ship.sails, A.sail * 0.4 * ship.rigCover) : 0;
+  // a fort has nothing to sink: a ball batters the gun nearest where it lands, through the masonry (fort.js)
+  const fort = ship.isFort, gd = fort ? A.hull * m * FORT.stone[b.cal.name] : 0;
+  const hd = fort ? 0 : A.hull * m, sd = b.ammo !== 'chain' ? Math.min(ship.sails, A.sail * 0.4 * ship.rigCover) : 0;
   ship.hull -= hd; ship.sails -= sd;
+  // a solid ball through an embrasure or over the parapet knocks a gun off its carriage
+  let guns = 0;
+  if (fort && ship.batter(b.pos, gd, _m)) guns = 1;
   let kills = 0;
-  // the thinner her crew, the fewer on deck to hit (HANDLING.cover)
-  if (A.kills) kills = Math.floor(rand(A.kills[0], A.kills[1]) * (rake ? 1.6 : 1) * b.dmg * ship.cover + rng()); // rounded at random, so a thin crew still loses a man now and then
+  // the thinner her crew, the fewer on deck to hit (HANDLING.cover); a garrison is behind a parapet
+  if (A.kills) kills = Math.floor(rand(A.kills[0], A.kills[1]) * (rake ? 1.6 : 1) * b.dmg * ship.cover * (fort ? FORT.grape : 1) + rng()); // rounded at random, so a thin crew still loses a man now and then
   else if (rng() < A.crew * (rake ? 2.4 : 1) * ship.cover) kills = 1 + (rake && rng() < 0.5 ? 1 : 0);
   kills = Math.min(kills, Math.max(0, Math.floor(ship.crew) - 1));
   ship.crew -= kills;
-  // one fire per volley at most, so a single broadside can't set three at once
-  if (A.ignite && ship.litBy !== b.volley && rng() < A.ignite) {
+  // one fire per volley at most, so a single broadside can't set three at once; stone gives a fire less to catch
+  if (A.ignite && ship.litBy !== b.volley && rng() < A.ignite * (fort ? FORT.ignite : 1)) {
     ship.litBy = b.volley;
-    if (ship.fire === 0) floater(ship.isPlayer ? 'FIRE! Our gunners leave their guns' : 'FIRE! Her gunners leave their guns', ship.isPlayer ? 'bad rake' : 'good rake', _v.set(ship.pos.x, ship.mastH * 0.8, ship.pos.z).clone());
+    if (ship.fire === 0) floater(ship.isPlayer ? 'FIRE! Our gunners leave their guns' : fort ? 'FIRE in the battery! The gunners leave their guns' : 'FIRE! Her gunners leave their guns', ship.isPlayer ? 'bad rake' : 'good rake', _v.set(ship.pos.x, ship.mastH * 0.8, ship.pos.z).clone());
     // small shot starts small fires: light guns can keep one fire going, medium two, heavy three
     const most = 1 + ['light', 'medium', 'heavy'].indexOf(b.cal.name);
     ship.fire = Math.max(ship.fire, Math.min(most, ship.fire + 1)); ship.fireT = 11;
   }
   const p = b.pos;
-  if (b.ammo === 'grape') fx.grape(p); else fx.wood(p, rake ? 16 : 10);
+  if (b.ammo === 'grape') fx.grape(p); else if (fort) fx.stone(p, guns ? 18 : 10); else fx.wood(p, rake ? 16 : 10);
   sfx.thud(0.2 + 0.8 * camVol(p));
-  tally(ship, hd, sd, kills, !!rake, p);
+  tally(ship, hd, sd, kills, !!rake, p, guns, gd);
   if (G.onHit) G.onHit(b, ship, hd, sd, kills); // the balance harness's fight record
   if (b.owner.isPlayer) { G.stats.hits++; if (rake) G.raked = true; }
   if (ship.isPlayer) G.shake = Math.max(G.shake, 0.7);
@@ -431,7 +440,7 @@ function collideIslands(s) {
 // (The flames, smoke, wake and the sea closing over her are the view's: shipFx in view.js.)
 function shipEffects(s, dt) {
   if (s.fire > 0 && s.sinking <= 0) {
-    s.hull -= 0.0042 * s.hullMax * s.fire * dt; // the more timber, the more there is to burn
+    if (!s.isFort) s.hull -= 0.0042 * s.hullMax * s.fire * dt; // the more timber, the more there is to burn; stone walls don't
     s.sails = Math.max(0, s.sails - 0.5 * s.fire * dt);
     if (s.crew > 1 && rng() < 0.13 * s.fire * s.cover * dt) s.crew -= 1;
     s.fireT -= dt * (0.5 + 0.9 * s.crewR);
@@ -560,7 +569,8 @@ function shipOut(s, how) {
   else { s.struck = true; s.fire = 0; s.anchored = false; if (foe) { if (how === 'captured') G.stats.captured++; else G.stats.sunk++; } }
   if (how === 'blown') { fx.wood(_v.set(s.pos.x, s.spec.D + 2, s.pos.z).clone(), 40); for (let i = 0; i < 14; i++) fx.flame(s.pos.x + vrand(-6, 6), s.spec.D + vrand(0, 9), s.pos.z + vrand(-6, 6)); sfx.cannon(1); G.shake = 1.4; if (!s.spec.fixed) s.sinking = Math.max(s.sinking, 0.01); }
   if (near && s !== G.player) {
-    const msg = { sunk: 'is going down!', struck: 'strikes — a floating wreck', captured: foe ? 'is yours!' : 'has been taken!', silenced: 'is silenced', blown: 'blows up!', fled: 'has run for it, out of the fight', escaped: 'has got away!' }[how];
+    const silenced = { dismounted: 'is silenced: her last gun is dismounted', garrison: 'is silenced: too few gunners left to serve the guns' }[s.silenced] || (s.isFort ? 'is stormed and silenced' : 'is silenced');
+    const msg = { sunk: 'is going down!', struck: 'strikes — a floating wreck', captured: foe ? 'is yours!' : 'has been taken!', silenced, blown: 'blows up!', fled: 'has run for it, out of the fight', escaped: 'has got away!' }[how];
     toast(`${s.name} ${msg}`, foe && how !== 'escaped' ? 'big' : 'bad', 4000); sfx.horn(foe && how !== 'escaped');
   }
   if (G.sc.onOut) G.sc.onOut(s, how);
@@ -568,10 +578,14 @@ function shipOut(s, how) {
 function fates() {
   for (const s of G.ships) {
     if (s.out || s === G.player) continue;
-    if (s.hull <= 0) shipOut(s, s.spec.fixed ? 'silenced' : 'sunk');
-    else if (s.spec.fixed ? s.crew < s.crewMax * 0.2 : !s.spec.noStrike && s.hullR < 0.15) shipOut(s, s.spec.fixed ? 'silenced' : 'struck');
+    if (s.isFort) {
+      // a fort: its last gun dismounted or its garrison spent (fort.js)
+      const why = s.silencedBy();
+      if (why) { s.silenced = why; shipOut(s, 'silenced'); continue; }
+    } else if (s.hull <= 0) { shipOut(s, 'sunk'); continue; }
+    else if (!s.spec.noStrike && s.hullR < 0.15) { shipOut(s, 'struck'); continue; }
     // powder: a fire in a magazine ends things at once
-    else if (s.spec.magazine && s.fire > 0 && rng() < s.spec.magazine * s.fire * G.dtNow) shipOut(s, 'blown');
+    if (s.spec.magazine && s.fire > 0 && rng() < s.spec.magazine * s.fire * G.dtNow) shipOut(s, 'blown');
   }
 }
 function endBattle(outcome) {
