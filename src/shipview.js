@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { wrap, clamp } from './geo.js';
 import { buildShipModel } from './model.js';
-import { buildFortModel } from './fort.js';
+import { buildFortModel } from './fortview.js';
 import { CrewFigures } from './crew.js';
 import { SAILS, polar } from './ship.js';
 
@@ -30,7 +30,12 @@ export class ShipView {
       const k = s.sinking;
       y -= k * k * 0.22; roll += Math.min(0.6, k * 0.09) * (s.spec.seedSign || 1); pitch += Math.min(0.35, k * 0.04);
     }
-    if (s.spec.fixed) { g.position.set(s.pos.x, 0, s.pos.z); g.rotation.set(0, s.heading, 0); this.model.flag.visible = !s.struck; return; }
+    if (s.isFort) {
+      g.position.set(s.pos.x, 0, s.pos.z); g.rotation.set(0, s.heading, 0); this.model.flag.visible = !s.struck;
+      // a dismounted gun lies muzzle-down and askew in its embrasure
+      this.model.guns.forEach((m, i) => { const d = s.gunHp[i] <= 0 || (s.out === 'silenced' && s.silenced !== 'garrison'); m.rotation.x = d ? 0.45 : 0; m.rotation.z = d ? 0.5 : 0; m.position.y = m.userData.y - (d ? 0.55 : 0); });
+      return;
+    }
     this.roll += (roll - this.roll) * Math.min(1, dt * 3);
     g.position.set(s.pos.x, s.y, s.pos.z); // the sim works out how she rides (Ship.float)
     g.rotation.set(pitch, s.heading, this.roll, 'YXZ');
