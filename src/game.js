@@ -186,7 +186,7 @@ function flushTally(ship, dt) {
   const parts = [], fort = ship.isFort;
   if (a.hull >= 1) parts.push(`−${Math.round(a.hull)} hull`);
   if (a.sail >= 1) parts.push(`−${Math.round(a.sail)} sails`);
-  if (a.battery >= 1) parts.push(`−${Math.round(a.battery)} guns`);
+  if (a.battery >= 1) parts.push(`−${Math.round(a.battery)} strength`);
   if (a.guns >= 1) parts.push(a.guns > 1 ? `${a.guns} GUNS DISMOUNTED` : 'GUN DISMOUNTED');
   if (a.crew >= 1) parts.push(`−${Math.round(a.crew)} ${fort ? 'garrison' : 'crew'}`);
   if (!parts.length) return;

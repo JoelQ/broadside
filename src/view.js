@@ -317,7 +317,7 @@ function setMode(m) { // which layer of interface is up: battle, melee, port, or
 function buildAmmoBar() {
   $('ammo').innerHTML = AMMO_KEYS.map((k, i) => `<div class="slot" data-ammo="${k}" title="${AMMO[k].tip}"><kbd>${i + 1}</kbd><svg viewBox="0 0 26 26">${ICON[k]}</svg><div class="n">${AMMO[k].name}</div><div class="c"></div></div>`).join('');
 }
-const gunLine = (s) => s.isFort ? `${s.gunsMax} ${s.cal.name} guns` : `${s.spec.guns * 2} ${(s.bat.port || s.main).cal.name} guns` + (s.spec.bow ? ` · ${s.spec.bow.n} ${s.bat.bow.cal.name} bow guns` : '');
+const gunLine = (s) => s.isFort ? `${s.guns} of ${s.gunsMax} ${s.cal.name} guns firing` : `${s.spec.guns * 2} ${(s.bat.port || s.main).cal.name} guns` + (s.spec.bow ? ` · ${s.spec.bow.n} ${s.bat.bow.cal.name} bow guns` : '');
 function setupHudNames() {
   const p = G.player, e = G.enemy;
   $('pName').textContent = p.spec.name; $('pSub').textContent = `${p.spec.cls} · ${gunLine(p)}`;
@@ -326,8 +326,8 @@ function setupHudNames() {
 function ammoTip(k) { $('ammoTip').textContent = `${AMMO[k].long}: ${AMMO[k].tip}`; G.tipT = 3.5; }
 let hudTick = 0;
 const rctx = $('radar').getContext('2d');
-// A ship shows her hull, sails and crew; a fort only the guns still on their carriages, and its garrison.
-const LABELS = { ship: ['Hull', 'Sails', 'Crew'], fort: ['', 'Guns', 'Garrison'] };
+// A ship shows her hull, sails and crew; a fort its strength (what is left of its guns, fort.js) and its garrison.
+const LABELS = { ship: ['Hull', 'Sails', 'Crew'], fort: ['', 'Strength', 'Garrison'] };
 function setBars(pre, s) {
   const kind = s.isFort ? 'fort' : 'ship', panel = $(pre + 'Panel');
   if (panel.dataset.kind !== kind) {
@@ -336,9 +336,10 @@ function setBars(pre, s) {
     panel.querySelector('.bar.sail').classList.toggle('guns', !!s.isFort);
     panel.querySelector('.bar.hull').classList.toggle('hidden', !!s.isFort);
   }
+  if (s.isFort) { const sub = `${s.spec.cls} · ${gunLine(s)}`; if ($(pre + 'Sub').textContent !== sub) $(pre + 'Sub').textContent = sub; } // guns drop out as it is battered
   const mid = s.isFort ? s.gunsR : s.sailR;
   $(pre + 'Hull').style.width = s.hullR * 100 + '%'; $(pre + 'Sail').style.width = mid * 100 + '%'; $(pre + 'Crew').style.width = s.crewR * 100 + '%';
-  $(pre + 'HullN').textContent = Math.max(0, Math.ceil(s.hull)); $(pre + 'SailN').textContent = s.isFort ? `${s.guns}/${s.gunsMax}` : Math.max(0, Math.ceil(s.sails)); $(pre + 'CrewN').textContent = Math.round(s.crew);
+  $(pre + 'HullN').textContent = Math.max(0, Math.ceil(s.hull)); $(pre + 'SailN').textContent = s.isFort ? Math.ceil(s.gunsR * s.gunsMax * s.gunHpMax) : Math.max(0, Math.ceil(s.sails)); $(pre + 'CrewN').textContent = Math.round(s.crew);
 }
 function placeArcs(ship, on) {
   if (!on && !ship.arcs) return;
