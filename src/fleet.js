@@ -58,9 +58,9 @@ export const HULLS = {
 // Every fort has a powder magazine: while a fire burns in it, `magazine` is the chance each second that the fire
 // reaches the powder (game.js fates), times how many fires are burning.
 export const FORTS = {
-  battery: { cls: 'Shore battery', fixed: true, L: 18, B: 18, D: 6, hull: 300, crew: 40, melee: 1.5, reload: 9, cal: 1, bow: { n: 4, cal: 1, arc: 0.75 }, gun: 30, magazine: 0.06, disp: 0.03, stock: { fire: 6 }, ai: { range: 200, plan: 'round' } },
-  castle: { cls: 'Castle', fixed: true, L: 24, B: 24, D: 9, hull: 800, crew: 90, melee: 1.6, reload: 8, cal: 2, bow: { n: 6, cal: 2, arc: 0.7 }, gun: 45, magazine: 0.03, disp: 0.03, stock: { fire: 8 }, ai: { range: 260, plan: 'round' } },
-  koules: { cls: 'Sea fortress', fixed: true, shape: 'square', L: 30, B: 30, D: 10, hull: 1100, crew: 120, melee: 1.6, reload: 10, cal: 2, bow: { n: 8, cal: 2, arc: 0.85 }, gun: 45, magazine: 0.012, disp: 0.028, stock: { fire: 10 }, ai: { range: 260, plan: 'round' } },
+  battery: { cls: 'Shore battery', fixed: true, L: 18, B: 18, D: 6, hull: 300, crew: 40, melee: 1.5, reload: 9, cal: 1, bow: { n: 4, cal: 1, arc: 0.75 }, gun: 42, magazine: 0.06, disp: 0.03, stock: { fire: 6 }, ai: { range: 200, plan: 'round' } },
+  castle: { cls: 'Castle', fixed: true, L: 24, B: 24, D: 9, hull: 800, crew: 90, melee: 1.6, reload: 8, cal: 2, bow: { n: 6, cal: 2, arc: 0.7 }, gun: 63, magazine: 0.03, disp: 0.03, stock: { fire: 8 }, ai: { range: 260, plan: 'round' } },
+  koules: { cls: 'Sea fortress', fixed: true, shape: 'square', L: 30, B: 30, D: 10, hull: 1100, crew: 120, melee: 1.6, reload: 10, cal: 2, bow: { n: 8, cal: 2, arc: 0.85 }, gun: 63, magazine: 0.012, disp: 0.028, stock: { fire: 10 }, ai: { range: 260, plan: 'round' } },
 };
 
 export const LIVERY = {

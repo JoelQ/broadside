@@ -15,7 +15,7 @@ import { Ship } from './ship.js';
 // each of its guns takes before it is dismounted.
 export const FORT = {
   // how much of the damage a ball would do a ship's side reaches a gun behind masonry, by weight of ball
-  stone: { light: 0.35, medium: 0.7, heavy: 1.1 },
+  stone: { light: 0.63, medium: 0.7, heavy: 0.75 },
   grape: 0.4, // share of the men grape would kill on an open deck that it finds behind a parapet
   ignite: 1, // share of heated shot that finds something to burn, against a ship's
   silent: 0.2, // a garrison below this share of its strength cannot serve the guns
