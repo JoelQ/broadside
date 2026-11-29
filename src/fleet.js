@@ -37,16 +37,16 @@ export const HULLS = {
   },
   galley: {
     cls: 'Galley', kit: 'galley', value: 620, L: 42, B: 6.6, D: 1.8, masts: 2, sailsPerMast: 2, castle: false, rigScale: 0.66, rig: 'lateen',
-    hull: 276, sails: 80, crew: 170, melee: 0.75, guns: 3, speed: 10.5, turn: 0.5, reload: 7.5, cal: 0, arc: 0.5, point: 0.15, windage: 0.7, grip: 0.65,
-    bow: { n: 3, cal: 2, arc: 0.22, main: true }, oars: 10.5, rowers: 100,
-    role: 'Heavy guns that fire ahead, weak sides, a great crew. Under oars she owes the wind nothing, until the oarsmen tire. Only a gale troubles her.',
+    hull: 320, sails: 80, crew: 170, melee: 0.75, guns: 0, speed: 10.5, turn: 0.5, reload: 7.5, cal: 0, arc: 0.5, point: 0.15, windage: 0.7, grip: 0.65,
+    bow: { n: 3, cal: 1, arc: 0.22, main: true }, stern: { n: 1, cal: 1, arc: 0.3 }, oars: 12.5, rowers: 100, grapple: 1.7,
+    role: 'She owes the wind nothing: her oarsmen drive her, sprint her, back her and turn her on the spot, until they tire. Guns ahead, one astern, none on her sides, and a great crew to board with.',
     ai: { range: 150, plan: 'round', boarder: true, boardAt: 1.5, battleSail: false, bowOn: true },
   },
   galliot: {
     cls: 'Galliot', kit: 'galley', value: 300, L: 27, B: 4.8, D: 1.4, masts: 1, sailsPerMast: 2, castle: false, rigScale: 0.8, rig: 'lateen',
-    hull: 125, sails: 60, crew: 85, melee: 0.8, guns: 2, speed: 11, turn: 0.7, reload: 7, cal: 0, arc: 0.55, point: 0.15, windage: 0.65, grip: 0.65,
-    bow: { n: 1, cal: 1, arc: 0.24, main: true }, oars: 11.5, rowers: 50,
-    role: 'A small, quick galley: one good gun in the bow and a crowd of men behind it.',
+    hull: 145, sails: 60, crew: 85, melee: 0.8, guns: 0, speed: 11, turn: 0.7, reload: 7, cal: 0, arc: 0.55, point: 0.15, windage: 0.65, grip: 0.65,
+    bow: { n: 1, cal: 1, arc: 0.24, main: true }, oars: 12.5, rowers: 50, grapple: 1.7,
+    role: 'A small, quick galley under oars: one good gun in the bow and a crowd of men behind it.',
     ai: { range: 110, plan: 'round', boarder: true, boardAt: 1.3, battleSail: false, bowOn: true },
   },
 };
@@ -91,6 +91,7 @@ export function shipSpec(hull, livery, name, grade = 'line', over = {}) {
   const out = { ...base, ...over };
   if (over.ai) out.ai = { ...h.ai, ...over.ai };
   if (over.bow) out.bow = { ...h.bow, ...over.bow };
+  if (over.stern) out.stern = { ...h.stern, ...over.stern };
   return out;
 }
 

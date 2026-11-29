@@ -1,5 +1,5 @@
 import { Sea } from './sea.js';
-import { Ship, AMMO, AMMO_KEYS, CAL, SAILS, TOP, HANDLING, noGoHalf, wrap, clamp, polar, pointOfSail } from './ship.js';
+import { Ship, AMMO, AMMO_KEYS, CAL, SAILS, TOP, HANDLING, OARS, noGoHalf, wrap, clamp, polar, pointOfSail } from './ship.js';
 import { PLAYER_SPEC, ENEMIES, KITS, KIT_OF, kitCost, SHOPS, REPAIR } from './data.js';
 import { updateAI, newAI } from './ai.js';
 import { Fort, FORT } from './fort.js';
@@ -72,7 +72,7 @@ const G = {
 // world clock, so that starts again too.
 G.seedRng = (seed) => { seedRng(seed); sea.time = 0; }; G.rngSeed = rngSeed;
 // The tuning tables, so the balance harness can try other numbers in a fight without a rebuild (tools/balance/README.md).
-G.dials = { BOARD, COLLIDE, HANDLING, AMMO, CAL, SAILS, HULLS, GRADE, OFFICERS, PLAYER_SPEC, ENEMIES, KITS };
+G.dials = { BOARD, COLLIDE, HANDLING, OARS, AMMO, CAL, SAILS, HULLS, GRADE, OFFICERS, PLAYER_SPEC, ENEMIES, KITS };
 
 // Any ship you have boarded and taken is yours to command. In your hands she keeps her hull
 // and her handling, under your colours and with your gunners.
@@ -276,7 +276,8 @@ function launch(p) {
     }
     gauge = hasGauge(ship, tgt) ? 0.75 : hasGauge(tgt, ship) ? 1.15 : 1;
   }
-  const steady = ship.spec.fixed || ship.anchored ? 0.75 : SAILS[ship.sailLevel].aim; // nothing steadies a gun like not moving
+  // nothing steadies a gun like not moving; under oars it goes with the stroke (OARS.aim)
+  const steady = ship.spec.fixed || ship.anchored ? 0.75 : ship.spec.oars ? OARS.aim[ship.stroke + 1] * (ship.sprinting ? OARS.sprintAim : 1) : SAILS[ship.sailLevel].aim;
   const spread = ship.disp * (ammo === 'grape' ? 1.15 : 1) * (1.25 - 0.25 * ship.crewR) * steady * gauge * ((tgt && tgt.evade) || 1) * (world.wind.str > 1.3 ? Math.min(1.5, 1 + 0.5 / ship.mass) : 1); // a big hull rolls less in a gale
   aim += gauss() * spread * 1.6;
   const v = A.speed * (1 + gauss() * 0.02), v2 = v * v;
@@ -460,7 +461,7 @@ function resetPlayerForBattle() {
   const p = G.player;
   p.reload = {}; for (const k of p.sides) p.reload[k] = 0;
   p.fire = 0; p.ammo = 'round'; p.sinking = 0; p.struck = false; p.out = null; p.boardView = null; p.input.turn = 0;
-  p.anchored = false; p.aground = 0; p.offT = 0; p.weighT = 0; p.stamina = 1; p.oar = p.spec.oars ? 1 : 0; p.backOff = null; p.grapple = 0;
+  p.anchored = false; p.aground = 0; p.offT = 0; p.weighT = 0; p.stamina = 1; p.oar = p.spec.oars ? 1 : 0; p.sprint = false; p.backOff = null; p.grapple = 0;
 }
 function beginScenario(sc) {
   G.inPort = false; V.leavePort();
@@ -607,10 +608,10 @@ function runAI(dt) {
     if (s.ai.hold) { // under false colours she takes you for a friend, until you show otherwise
       if (G.fired || sep(p, s) < s.spec.L * 1.1 || s.hull < s.hullMax) { s.ai.hold = false; if (!G.fast) toast(`${s.name} knows you now!`, 'bad'); } else { s.input.turn = 0; s.sailLevel = 1; continue; }
     }
-    if (s.ai.idle) { s.input.turn = 0; if (s.spec.oars) s.oar = 0; continue; } // lying on station, not yet roused
+    if (s.ai.idle) { s.input.turn = 0; if (s.spec.oars) { s.oar = 0; s.sprint = false; } continue; } // lying on station, not yet roused
     if (s.ai.goTo) {
       steerTo(s, s.ai.goTo[0], s.ai.goTo[1], world);
-      if (s.spec.oars) s.oar = s.stamina > 0.3 ? 2 : 1;
+      if (s.spec.oars) { s.oar = 1; s.sprint = s.stamina > (s.sprint ? 0.1 : 0.45); }
       if (s.ai.flee && (Math.hypot(s.pos.x - s.ai.goTo[0], s.pos.z - s.ai.goTo[1]) < 60 || sep(p, s) > 650)) shipOut(s, 'fled');
       continue;
     }
@@ -627,6 +628,7 @@ function battleUpdate(dt) {
   if (G.bot) G.bot(p, e, dt); // test hook: a scripted helmsman
   else if (G.auto && e) updateAI(G.auto, p, e, world, dt, aiApi);
   else p.input.turn = (keys.a || keys.arrowleft ? 1 : 0) - (keys.d || keys.arrowright ? 1 : 0);
+  if (!G.bot && !G.auto && p.spec.oars) { const was = p.sprinting; p.sprint = !!keys.shift; if (p.sprinting && !was) floater('Row for your lives!', '', _m.set(p.pos.x, p.mastH + 6, p.pos.z).clone()); }
   if (G.coach && G.coach.i < 2 && G.battleT < 60) for (const s of G.ships) if (s.ai) s.ai.fireDelay = 2; // first fight: she holds fire until you have fired
   runAI(dt);
   for (const ev of G.sc.events || []) if (!ev.done && G.battleT >= ev.t) { ev.done = true; ev.fn(); }
@@ -635,14 +637,14 @@ function battleUpdate(dt) {
   for (const s of G.ships) {
     if (s.side === p.side || !s.active || !s.ai || s.spec.fixed) continue;
     const range = Math.round(20 + (p.spec.B + s.spec.B) * 0.8);
-    const can = sep(p, s) < range && relSpeed(p, s) < 6.5 && G.boardCd <= 0 && p.speed < BOARD.slow; // she can grapple you only if you are slow
+    const can = sep(p, s) < range && relSpeed(p, s) < 6.5 && G.boardCd <= 0 && p.speed < BOARD.slow * (s.spec.grapple || 1); // she can grapple you only if you are slow (a galley, only if she can keep up)
     s.grapple = clamp(s.grapple + (can && s.ai.wantBoard && s.target === p ? dt / 2.4 : -dt * 0.7), 0, 1);
     if (s.grapple > 0.02 && s.ai.wantBoard && (!G.grappler || s.grapple > G.grappler.grapple)) G.grappler = s;
     if (s.grapple >= 1) return startBoarding('enemy', s);
   }
   G.aiGrapple = G.grappler ? G.grappler.grapple : 0;
   const alongside = e && e.side !== p.side && !e.sinking && e.out !== 'captured' && e.out !== 'blown' && sep(p, e) < BOARD_RANGE && relSpeed(p, e) < BOARD_SPEED && G.boardCd <= 0;
-  G.canBoard = alongside && e.speed < BOARD.slow * p.spec.mods.boardSpeed && (e.active || G.sc.boardWrecks);
+  G.canBoard = alongside && e.speed < grappleSpeed(p) && (e.active || G.sc.boardWrecks);
   if (p.sailLevel > 0 && p.speed < 2.5 && world.wind.str > 0.3 && !p.anchored && p.aground <= 0 && !p.oarSpeed(world) && Math.abs(wrap(p.heading - world.wind.dir)) > Math.PI - noGoHalf(p.spec) + 0.05) toastOnce('irons', 10, 'In irons — turn away from the wind’s eye!', 'bad', 3000);
   if (world.wind.str > 1.3 && p.sailLevel === TOP) toastOnce('gale', 12, 'Full sail in a gale is tearing the canvas — shorten sail!', 'bad', 3000);
   if (world.wind.next != null && !G.windCalled && G.mode === 'campaign' && CAMP.has('pilot') && Math.abs(world.wind.next) > 0.25) { G.windCalled = true; toast(`Pilot: “Wind’s about to shift, ${world.wind.next > 0 ? 'veering' : 'backing'}.”`, '', 3500); }
@@ -771,6 +773,9 @@ function cutGrapples() {
   V.mode('battle');
   toast('Grapples cut — make sail!', '');
 }
+// the fastest a ship can be going and still be grappled by this one. `grapple` on a hull (a galley) multiplies it:
+// she can lay herself alongside a ship under way, if her oarsmen can match its speed
+const grappleSpeed = (s) => BOARD.slow * s.spec.mods.boardSpeed * (s.spec.grapple || 1);
 function tryBoard() {
   const p = G.player, e = G.enemy;
   if (G.state !== 'battle' || !e) return;
@@ -779,7 +784,7 @@ function tryBoard() {
   const d = sep(p, e);
   if (G.boardCd > 0 && d < BOARD_RANGE) toast('The crew needs a moment before another attempt', '', 1400);
   else if (d >= BOARD_RANGE) toast(`Too far to board: ${Math.round(d)} yds, need under ${BOARD_RANGE - 3}`, '', 1600);
-  else if (e.speed >= BOARD.slow * p.spec.mods.boardSpeed) toast('She is moving too fast for grapples to hold — cut up her sails first', '', 2200);
+  else if (e.speed >= grappleSpeed(p)) toast(e.spec.oars ? 'She is moving too fast for grapples to hold — catch her resting, or when her oarsmen are spent' : 'She is moving too fast for grapples to hold — cut up her sails first', '', 2200);
   else toast('Match her speed first — you are passing too fast', '', 1600);
 }
 
@@ -960,11 +965,17 @@ function act(a) {
   else if (a.startsWith('cmd:')) takeCommand(a.slice(4));
   else if (a.includes(':') && !a.startsWith('cmd:')) portAction(a);
 }
+// the stroke: back water, hold water, row ahead (see OARS in ship.js), on W / S. Holding Shift sprints either way
+const STROKE_CALL = ['Back water!', 'Hold water — A / D turn her on the spot', 'Give way together'];
+function setStroke(p, m) {
+  m = clamp(m, -1, 1);
+  if (m === p.oar) return;
+  p.oar = m; sfx.creak();
+  floater(STROKE_CALL[m + 1], '', _m.set(p.pos.x, p.mastH + 6, p.pos.z).clone());
+}
 function rowKey() {
   const p = G.player;
-  if (!p.spec.oars) return;
-  p.oar = (p.oar + 1) % 3; sfx.creak();
-  floater(['Ship oars — the oarsmen rest', 'Give way together', 'Row for your lives!'][p.oar], '', _m.set(p.pos.x, p.mastH + 6, p.pos.z).clone());
+  if (p.spec.oars) setStroke(p, p.oar >= 1 ? 0 : 1); // R: hold water / row
 }
 function anchorKey() {
   const p = G.player;
@@ -1016,20 +1027,22 @@ function tap(k) {
     return;
   }
   if (G.state !== 'battle') return;
-  if (k === 'w' || k === 'arrowup' || k === 's' || k === 'arrowdown') {
+  if (p.spec.oars && (k === 'w' || k === 'arrowup' || k === 's' || k === 'arrowdown')) setStroke(p, p.oar + (k === 'w' || k === 'arrowup' ? 1 : -1));
+  else if (k === 'w' || k === 'arrowup' || k === 's' || k === 'arrowdown') {
     const lv = clamp(p.sailLevel + (k === 'w' || k === 'arrowup' ? 1 : -1), 0, TOP);
     if (lv !== p.sailLevel) { p.sailLevel = lv; sfx.creak(); floater(SAILS[lv].name + (lv === TOP ? ' — fast, unsteady guns' : lv === 0 ? '' : ' — steadier guns'), '', _m.set(p.pos.x, p.mastH + 6, p.pos.z).clone()); }
   }
   else if (k === 'q') fire(p, 'port');
   else if (k === 'e') fire(p, 'stbd');
   else if (k === 'f') fire(p, 'bow');
+  else if (k === 'c') fire(p, 'stern');
   else if (k === 'b') tryBoard();
   else if (k === 't' || k === 'tab') cycleTarget();
   else if (k === 'r') rowKey();
   else if (k === 'g') anchorKey();
   else if (k === ' ') {
     const fs = foesOf(p), sides = p.sides.filter((s) => fs.some((o) => inArc(p, s, o, 1.12)));
-    if (!sides.length) toastOnce('noarc', 1.5, 'She is not in either arc — bring her onto your beam', '', 1500);
+    if (!sides.length) toastOnce('noarc', 1.5, p.bat.port ? 'She is not in either arc — bring her onto your beam' : 'She is not in your arcs — bring your bow or stern to bear', '', 1500);
     else if (!sides.some((s) => fire(p, s))) toastOnce('reload', 1.2, 'Still reloading', '', 900);
   } else if ('1234'.includes(k) && k.length === 1) selectAmmo(AMMO_KEYS[+k - 1]);
 }

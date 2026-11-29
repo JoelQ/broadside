@@ -26,6 +26,8 @@ export const CAPTAINS = {
   rush: { k: 'r', board: true, play: 'rush aboard', route: step({ move: 'duel', ammo: 'grape', board: 'rush' }) },
   bow: { k: 'o', oared: true, play: 'bow guns', route: step({ move: 'bow', ammo: 'round', rangeK: 0.3 }) }, // found by search.mjs
   bowWeather: { k: 'y', oared: true, play: 'bow guns', route: step({ move: 'bow', ammo: 'round', rangeK: 0.3, windward: true }) },
+  rowWindward: { k: 'U', oared: true, play: 'long range', route: step({ move: 'windward', ammo: 'round' }) }, // row upwind of her, then hold the range outside her reach
+  bowBoard: { k: 'O', oared: true, board: true, play: 'cripple and board', route: step({ move: 'bow', ammo: 'combo', board: 'odds', rangeK: 0.5 }) }, // bow-on with chain and grape, then board
   // plans in phases: an opener, then the main fight
   chainOpen: { k: 'c', play: 'broadsides', route: [{ kill: 'all', move: 'duel', ammo: 'chain', until: { foeSails: 0.55 } }, { kill: 'all', move: 'duel', ammo: 'round' }] },
   chainHug: { k: 'C', play: 'under her stern', route: [{ kill: 'all', move: 'duel', ammo: 'chain', until: { foeSails: 0.55 } }, { kill: 'all', move: 'hug', ammo: 'round' }] },

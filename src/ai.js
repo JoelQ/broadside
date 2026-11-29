@@ -19,7 +19,7 @@ export function updateAI(ai, me, foe, world, dt, api) {
     ai.wantBoard = ((P.boarder && adv > (P.boardAt || 1.05)) || (adv > 2.2 && foe.crewR < 0.5 && dist < 150)) && me.crew > 12 && foe.isPlayer && !me.spec.fixed && !me.anchored;
     // ammo doctrine
     let a = 'round';
-    const st = me.stock;
+    const st = foe.spec.oars ? { ...me.stock, chain: 0 } : me.stock; // chain shot is wasted on a ship with no sails to cut
     if (ai.wantBoard) {
       if (st.chain > 0 && foe.speed > 6.8 && dist < me.range('chain') * 1.08) a = 'chain'; // grapples will not hold a fast ship
       else if (st.grape > 0 && dist < me.range('grape') * 1.25) a = 'grape';
@@ -48,8 +48,9 @@ export function updateAI(ai, me, foe, world, dt, api) {
   const bowOn = P.bowOn && me.bat.bow;
   // A boarder cannot grapple a ship at speed. Until her prey is slow she stands off on the beam
   // and cuts up its rigging with chain; only then does she run alongside.
-  const closing = ai.wantBoard && (foe.speed < 7.5 || me.stock.chain <= 0);
+  const closing = ai.wantBoard && (foe.speed < 7.5 || me.stock.chain <= 0 || !!foe.spec.oars);
   const range = ai.wantBoard && !closing ? Math.min(P.range, me.range('chain') * 0.7) : P.range;
+  ai.rest = ai.back = ai.hurry = false; ai.ease = 0;
   if (me.anchored) {
     // at anchor: haul round on the spring until a broadside bears
     desired = bearing - ai.side * Math.PI / 2;
@@ -68,20 +69,41 @@ export function updateAI(ai, me, foe, world, dt, api) {
       desired = me.heading + wrap(same - me.heading) * 0.7 + wrap(desired - me.heading) * 0.3;
       sail = me.speed > foe.speed + 1.5 ? 0 : 2;
     } else if (dist < 80) sail = me.speed > foe.speed + 6 ? 2 : 3;
+    ai.ease = 3 - sail; // under oars: ease the stroke as she would shorten sail
   } else if (dist > range * 1.7) {
     const lead = clamp(dist / 14, 0, 12) * 0.5;
     desired = Math.atan2(dx + foe.fwdX * foe.speed * lead, dz + foe.fwdZ * foe.speed * lead);
+  } else if (bowOn && P.windward && me.spec.oars) {
+    // the weather gauge, galley fashion: sprint past her into the wind's eye, then keep the range from there. A sailing
+    // ship has to beat up to her; she rows away (her stern gun bearing) when it closes and turns her bow on when it opens
+    const ux = -Math.sin(world.wind.dir), uz = -Math.cos(world.wind.dir), R = me.range(), fR = Math.max(...foe.sides.map((k) => foe.range(foe.ammo, k)));
+    const above = -(dx * ux + dz * uz); // how far upwind of her she is
+    // sprint only while her broadside bears: row the rest, and get the oarsmen's wind back
+    const exposed = api.inArc && ['port', 'stbd'].some((k) => api.inArc(foe, k, me, 1.15));
+    if (above < R * 0.3) { desired = Math.atan2(foe.pos.x + ux * R * 0.8 - me.pos.x, foe.pos.z + uz * R * 0.8 - me.pos.z); ai.hurry = exposed; }
+    else if (dist < Math.min(R * 0.9, fR * 1.08)) { desired = world.wind.dir + Math.PI; ai.hurry = exposed || dist < fR * 0.6; } // inside her reach: open the range
+    else if (dist < R * 0.95) ai.rest = true, desired = bearing; // outside her reach and inside ours: hold water and fire
+    else desired = bearing;
   } else if (bowOn) {
-    // a galley fights with her head to the enemy: come straight on, and haul off to come again if it gets too close
-    if (dist < 50) ai.away = 6;
-    ai.away = (ai.away || 0) - dt;
-    desired = ai.away > 0 && dist < 150 ? bearing + Math.PI - ai.side * 0.9 : bearing;
-    ai.rest = false;
-    if (foe.speed < 4 && !foe.spec.fixed && ai.away <= 0) {
+    // a galley fights along her keel, guns ahead and astern and none on her sides. She keeps her bow on the enemy:
+    // she rows in, holds water in range and turns on the spot to keep her guns bearing, and backs water, bow still on,
+    // if the enemy comes too close
+    desired = bearing;
+    const R = Math.min(range, me.range() * 0.9), err = Math.abs(wrap(bearing - me.heading));
+    // lying in her broadside is death to a galley's thin sides: row for the nearer end of her, where it does not bear
+    const exposed = me.spec.oars && api.inArc && ['port', 'stbd'].some((k) => api.inArc(foe, k, me, 1.15));
+    if (exposed) {
+      const end = dx * foe.fwdX + dz * foe.fwdZ < 0 ? 1 : -1, lead = foe.speed * 2;
+      desired = Math.atan2(foe.pos.x + foe.fwdX * (end * R * 0.7 + lead) - me.pos.x, foe.pos.z + foe.fwdZ * (end * R * 0.7 + lead) - me.pos.z);
+      ai.hurry = true;
+    } else if (me.spec.oars && dist < R * 0.45) { ai.back = err < 0.7; ai.rest = !ai.back; } // turn her bow on first, then back
+    else if (me.spec.oars && dist < R) ai.rest = true;
+    else if (!me.spec.oars && dist < 50) desired = bearing + Math.PI - ai.side * 0.9;
+    if (foe.speed < 4 && !foe.spec.fixed && dist > R * 0.45 && !exposed) {
       // prey that cannot move: take station off her bow or stern, where her broadsides do not bear, and pound her
       const end = dx * foe.fwdX + dz * foe.fwdZ < 0 ? 1 : -1, R = Math.min(P.range, me.range() * 0.8);
       const offAxis = Math.abs(wrap(Math.atan2(-dx, -dz) - (foe.heading + (end > 0 ? 0 : Math.PI))));
-      if (offAxis > 0.45) desired = Math.atan2(foe.pos.x + foe.fwdX * end * R - me.pos.x, foe.pos.z + foe.fwdZ * end * R - me.pos.z);
+      if (offAxis > 0.45) { desired = Math.atan2(foe.pos.x + foe.fwdX * end * R - me.pos.x, foe.pos.z + foe.fwdZ * end * R - me.pos.z); ai.rest = false; }
       else ai.rest = dist < R * 0.85;
     }
   } else {
@@ -93,16 +115,29 @@ export function updateAI(ai, me, foe, world, dt, api) {
     if (dist < 34) desired = bearing + Math.PI + ai.side * 0.6; // too close: sheer off
   }
 
+  // a galley lying in a ship's path gets run down: if one bears down on her, pull clear of its track
+  if (me.spec.oars && !closing && !me.anchored && foe.active) {
+    const rvx = foe.fwdX * foe.speed - me.fwdX * me.speed, rvz = foe.fwdZ * foe.speed - me.fwdZ * me.speed, closingV = -(dx * rvx + dz * rvz) / Math.max(dist, 1);
+    if (dist < 25 + foe.spec.L + me.spec.L * 0.5 && closingV > 3) {
+      const side = wrap(Math.atan2(-dx, -dz) - foe.heading) > 0 ? 1 : -1;
+      desired = foe.heading + side * Math.PI / 2; ai.rest = ai.back = false; ai.hurry = true;
+    }
+  }
   // don't stall in irons: fall off to a close-hauled tack
   const str = world.wind.str ?? 1;
-  // galley captains drive their oarsmen hard: sprint to close, row to hold station. Pushed too long they are spent, and she lies still
+  // galley captains drive their oarsmen hard: sprint to close, row to come on, hold water to fight. Pushed too long they
+  // are spent, and she lies still
   if (me.spec.oars) {
     // a tired crew out of the thick of it gets a breather; in close action she pushes on, and may be spent
     if (me.stamina < 0.12 && dist > 140) ai.breather = true; else if (me.stamina > 0.4 || dist < 90) ai.breather = false;
-    me.oar = ai.rest || ai.breather ? 0 : (closing || bowOn || dist > range * 1.4) && me.stamina > (me.oar === 2 ? 0.1 : 0.45) ? 2 : 1;
+    // closing to grapple, the last cable's length is worth the whole crew's wind: she sprints until they drop
+    const lunge = closing && dist < 120;
+    const push = (closing || ai.hurry || (dist > range * 1.4 && !P.windward)) && (lunge || me.stamina > (me.sprint ? 0.1 : 0.45));
+    me.oar = ai.back ? -1 : ai.rest || ai.breather || ai.ease >= 3 ? 0 : 1;
+    me.sprint = me.oar === 1 && push && !ai.ease;
   }
   const up = wrap(desired - upwind);
-  if (Math.abs(up) < 0.68 && str > 0.3 && !me.anchored && !(me.spec.oars && me.oar)) desired = upwind + (up >= 0 ? 1 : -1) * 0.78;
+  if (Math.abs(up) < 0.68 && str > 0.3 && !me.anchored && !(me.spec.oars && me.stroke)) desired = upwind + (up >= 0 ? 1 : -1) * 0.78;
   if (str > 1.3) sail = Math.min(sail, 2);
 
   // islands and the edge of the chart
@@ -161,7 +196,7 @@ function gunnery(ai, me, foe, dist, dx, dz, dt, api) {
 export function steerTo(me, x, z, world) {
   let desired = Math.atan2(x - me.pos.x, z - me.pos.z);
   const up = wrap(desired - (world.wind.dir + Math.PI));
-  if (Math.abs(up) < 0.68 && !(me.spec.oars && me.oar)) desired = world.wind.dir + Math.PI + (up >= 0 ? 1 : -1) * 0.78;
+  if (Math.abs(up) < 0.68 && !(me.spec.oars && me.stroke)) desired = world.wind.dir + Math.PI + (up >= 0 ? 1 : -1) * 0.78;
   me.input.turn = clamp(wrap(desired - me.heading) * 2.4, -1, 1);
   me.sailLevel = 3;
 }

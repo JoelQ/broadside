@@ -13,6 +13,7 @@ import { Worker } from 'worker_threads';
 import { pathToFileURL, fileURLToPath } from 'url';
 import path from 'path';
 import os from 'os';
+import { HULLS as FLEET } from '../../src/fleet.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const args = process.argv.slice(2), flag = (n) => args.includes('--' + n), opt = (n, d) => (args.includes('--' + n) ? args[args.indexOf('--' + n) + 1] : d);
@@ -37,8 +38,15 @@ const ABOUT = {
   gather: ['Gather way', 'From rest on a beam reach, for 30 s.', [['done', '90% speed in', 's', -1], ['dist', 'covered', 'yd', 1]]],
   chainTack: ['Tack, sails shot away', 'The tack with only 40% of her canvas, as chain shot leaves it. 40 s.', [['done', 'round in', 's', -1], ['vmin', 'slowest', 'yd/s', 1], ['upwind', 'to windward', 'yd', 1]]],
   leeShore: ['Claw off a lee shore', 'Lying beam-on with no way on and rocks 40 yd to leeward, she makes sail and comes up close-hauled. 45 s.', [['closest', 'closest', 'yd', 1]]],
+  // oared ships only (galleys row through the sailing manoeuvres above)
+  sprint: ['Sprint (oars)', 'From rest, sprint straight into the wind until the oarsmen are spent, lie still until they have their breath, then row. 90 s.', [['spentAt', 'spent at', 's', 1], ['ran', 'sprinted', 'yd', 1], ['vmax', 'top speed', 'yd/s', 1], ['breath', 'stopped for', 's', -1]], true],
+  pivot: ['Turn on the spot (oars)', 'No way on, oars held, helm hard over until she has turned 180°. 20 s.', [['done', '180° in', 's', -1], ['moved', 'moved', 'yd', -1]], true],
+  backWater: ['Back water (oars)', 'From rest, backing water beam-on to the wind for 20 s.', [['astern', 'went astern', 'yd', 1], ['vback', 'speed astern', 'yd/s', 1], ['stamina', 'stamina left', '', 1]], true],
+  drift: ['Drift (oars held)', 'Lying still beam-on to the wind with her oars held, 30 s: how far the wind alone sets her.', [['moved', 'drifted', 'yd', -1]], true],
 };
-const NAMES = only ? only.split(',') : Object.keys(ABOUT);
+// the hulls a manoeuvre is sailed by: the oared ones only for an oar manoeuvre
+const hullsFor = (name) => (ABOUT[name][3] ? HULLS.filter((h) => FLEET[h] && FLEET[h].oars) : HULLS);
+const NAMES = (only ? only.split(',') : Object.keys(ABOUT)).filter((n) => hullsFor(n).length);
 
 // ---- run the simulations in one version of the game
 // Every simulation is independent, so they are shared out among workers, one per core. A version is a checkout's
@@ -49,7 +57,7 @@ const JOBS = +(process.env.JOBS || Math.max(1, Math.floor(os.availableParallelis
 async function sample(from) {
   const res = { man: {}, polar: {}, chase: {} }, jobs = [];
   for (const [w, str] of WINDS) {
-    for (const name of NAMES) for (const hull of HULLS) jobs.push([res.man, `${name}|${w}|${hull}`, 'HS.manoeuvre', [hull, str, name]]);
+    for (const name of NAMES) for (const hull of hullsFor(name)) jobs.push([res.man, `${name}|${w}|${hull}`, 'HS.manoeuvre', [hull, str, name]]);
     if (!flag('no-polar')) for (const hull of HULLS) jobs.push([res.polar, `${w}|${hull}`, 'HS.polar', [hull, str], (r) => r.polar]);
     if (!flag('no-chase')) for (const how of ['upwind', 'abeam', 'downwind']) for (const a of HULLS) for (const b of HULLS) if (a !== b) jobs.push([res.chase, `${how}|${w}|${a}|${b}`, 'HS.chase', [a, b, str, how]]);
   }
@@ -114,7 +122,7 @@ const STYLE = `<style>text{font:12px system-ui,sans-serif;fill:#cde}.t{font-size
 // a manoeuvre in one wind, every hull's track over each other; north (the wind's eye) up
 function manSvg(name, w) {
   const [title, blurb, keys] = ABOUT[name], str = WINDS.find((x) => x[0] === w)[1];
-  const runs = HULLS.map((h) => ({ h, r: cur.man[`${name}|${w}|${h}`], g: ghost?.man[`${name}|${w}|${h}`] }));
+  const runs = hullsFor(name).map((h) => ({ h, r: cur.man[`${name}|${w}|${h}`], g: ghost?.man[`${name}|${w}|${h}`] }));
   const pts = runs.flatMap((x) => [...x.r.track, ...(x.g?.track || [])]);
   let x0 = Math.min(...pts.map((p) => p[0])), x1 = Math.max(...pts.map((p) => p[0])), z0 = Math.min(...pts.map((p) => p[1])), z1 = Math.max(...pts.map((p) => p[1]));
   if (name === 'leeShore') z0 = Math.min(z0, -55);
@@ -193,7 +201,7 @@ function chaseHtml() {
     }
     h += '</table>';
   }
-  return `<h2>Chases</h2><p>Each chaser starts 300 yd from a quarry that sails away and never turns to fight; seconds to close within 100 yd, or the gap left after 4 minutes. Galleys row. ${ghost ? 'Brackets: before, where it changed.' : ''}</p>${h}`;
+  return `<h2>Chases</h2><p>Each chaser starts 300 yd from a quarry that sails away and never turns to fight; seconds to close within 100 yd, or the gap left after 4 minutes. Galleys row, and sprint while their oarsmen are fresh. ${ghost ? 'Brackets: before, where it changed.' : ''}</p>${h}`;
 }
 
 const files = [];
@@ -222,7 +230,7 @@ for (const [w] of WINDS) {
   for (const name of NAMES) {
     const keys = ABOUT[name][2];
     console.log(`${name.padEnd(10)} ${keys.map(([, l]) => l.padStart(16)).join('')}`);
-    for (const h of HULLS) {
+    for (const h of hullsFor(name)) {
       const m = cur.man[`${name}|${w}|${h}`].metrics, gm = ghost?.man[`${name}|${w}|${h}`].metrics;
       console.log(`  ${h.padEnd(12)}${keys.map(([k]) => `${fmt(m[k])}${gm ? ` (${fmt(gm[k])})` : ''}`.padStart(16)).join('')}`);
     }

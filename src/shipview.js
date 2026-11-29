@@ -75,11 +75,16 @@ export class ShipView {
     }
     if (this.cable) this.cable.visible = s.anchored;
     if (this.model.oars) {
-      // the oars: a long pull and a quick recovery when rowing, shipped level when resting
-      const on = s.oar && !s.spent && !s.anchored && s.aground <= 0 && s.sinking <= 0 && !s.struck;
-      this.oarPh = (this.oarPh || 0) + dt * (on ? (s.oar === 2 ? 5.2 : 3.2) * (0.6 + 0.4 * clamp(s.stamina / 0.4, 0, 1)) : 0);
-      const sw = on ? Math.sin(this.oarPh) * 0.42 : 0, lift = on ? Math.max(0, Math.cos(this.oarPh)) * 0.16 : 0.2;
-      for (const o of this.model.oars) { const e = o.matrix.elements, sx = o.userData.sx; e[2] = sw * sx; e[1] = lift * sx; }
+      // the oars: a long pull and a quick recovery when rowing, run backwards to back water, and held level when
+      // resting, unless she is pivoting: then one bank pulls and the other backs
+      const ok = !s.spent && !s.anchored && s.aground <= 0 && s.sinking <= 0 && !s.struck;
+      const k = s.stroke, pivot = ok && !k && Math.abs(s.rudder) > 0.15 ? Math.sign(s.rudder) : 0, on = ok && (k || pivot);
+      const rate = (k === -1 ? -2.6 : 3.2) * (s.sprinting ? 1.7 : 1) * (0.6 + 0.4 * clamp(s.stamina / 0.4, 0, 1));
+      this.oarPh = (this.oarPh || 0) + dt * (on ? rate : 0);
+      for (const o of this.model.oars) {
+        const e = o.matrix.elements, sx = o.userData.sx, ph = pivot ? this.oarPh * pivot * -sx : this.oarPh;
+        e[2] = (on ? Math.sin(ph) * 0.42 : 0) * sx; e[1] = (on ? Math.max(0, Math.cos(ph)) * 0.16 : 0.2) * sx;
+      }
     }
   }
 }

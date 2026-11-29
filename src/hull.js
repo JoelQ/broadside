@@ -47,5 +47,10 @@ export function gunsOf(spec) {
     const n = spec.bow.n, t = 0.84, w = halfWidth(spec, t) * 0.8, y = deckY(t) + 1.0, z = (t - 0.5) * L, gap = n > 1 ? Math.min(1.3, (2 * w) / (n - 1)) : 0;
     for (let i = 0; i < n; i++) muzzles.bow.push(new Vec3((i - (n - 1) / 2) * gap, y, z + 1.2));
   }
+  if (spec.stern) {
+    muzzles.stern = [];
+    const n = spec.stern.n, t = 0.12, w = halfWidth(spec, t) * 0.8, y = deckY(t) + 1.0, z = (t - 0.5) * L, gap = n > 1 ? Math.min(1.3, (2 * w) / (n - 1)) : 0;
+    for (let i = 0; i < n; i++) muzzles.stern.push(new Vec3((i - (n - 1) / 2) * gap, y, z - 1.2));
+  }
   return { muzzles, mastH: L * 0.92 * (spec.rigScale || 1) + spec.D };
 }

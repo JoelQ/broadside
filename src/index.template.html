@@ -61,7 +61,10 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.74em;background:rgba(255
 #sailInfo .big{font:400 26px/1 var(--head);color:var(--brass)}
 #sailName{font:400 17px var(--head);letter-spacing:.5px}
 #sailBars{display:flex;align-items:flex-end;gap:4px;height:44px;margin:4px 0 2px} #sailBars i{width:20px;background:rgba(255,255,255,.14);border-radius:2px 2px 0 0;border:1px solid rgba(255,255,255,.2)}
-#sailBars i:nth-child(1){height:38%} #sailBars i:nth-child(2){height:68%} #sailBars i:nth-child(3){height:100%} #sailBars i.on{background:var(--cream);border-color:var(--cream)}
+#sailBars i:nth-child(1){height:38%} #sailBars i:nth-child(2){height:68%} #sailBars i:nth-child(3){height:100%} 
+#oarDial{display:flex;gap:4px;height:44px;margin:4px 0 2px;align-items:center} #oarDial b{width:34px;height:30px;display:flex;align-items:center;justify-content:center;font:400 13px/1 var(--body,sans-serif);letter-spacing:-2px;color:rgba(255,255,255,.4);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:3px}
+#oarDial b.on{background:var(--cream);border-color:var(--cream);color:#1b2a33} #oarDial b:first-child.on{background:#ff9a8a;border-color:#ff9a8a} #oarDial b.on.sprint{background:#f2c14e;border-color:#ffe39a;box-shadow:0 0 8px #f2c14e} #oarDial.hidden{display:none}
+#sailBars i.on{background:var(--cream);border-color:var(--cream)}
 #pos{font:400 17px var(--head);min-height:20px}
 #guns{left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:10px;align-items:stretch;padding:8px 10px;pointer-events:auto}
 .battery{width:86px;text-align:center;font-size:11px;letter-spacing:1px;display:flex;flex-direction:column;justify-content:center;gap:4px;border-radius:6px;padding:3px;cursor:pointer}
@@ -273,14 +276,14 @@ body.touch #coach{bottom:auto;top:130px;font-size:14px}
   <div id="pPanel" class="panel ship-panel">
     <h3 id="pName"></h3><div class="sub" id="pSub"></div>
     <div class="bar hull"><span>Hull</span><div class="t"><i id="pHull"></i></div><b id="pHullN"></b></div>
-    <div class="bar sail"><span>Sails</span><div class="t"><i id="pSail"></i></div><b id="pSailN"></b></div>
+    <div class="bar sail" id="pSailRow"><span>Sails</span><div class="t"><i id="pSail"></i></div><b id="pSailN"></b></div>
     <div class="bar crew"><span>Crew</span><div class="t"><i id="pCrew"></i></div><b id="pCrewN"></b></div>
     <div class="status" id="pStatus"></div>
   </div>
   <div id="ePanel" class="panel ship-panel">
     <h3 id="eName"></h3><div class="sub" id="eSub"></div>
     <div class="bar hull"><span>Hull</span><div class="t"><i id="eHull"></i></div><b id="eHullN"></b></div>
-    <div class="bar sail"><span>Sails</span><div class="t"><i id="eSail"></i></div><b id="eSailN"></b></div>
+    <div class="bar sail" id="eSailRow"><span>Sails</span><div class="t"><i id="eSail"></i></div><b id="eSailN"></b></div>
     <div class="bar crew"><span>Crew</span><div class="t"><i id="eCrew"></i></div><b id="eCrewN"></b></div>
     <div class="bar oar hidden" id="eOarRow"><span>Oars</span><div class="t"><i id="eOar"></i></div><b id="eOarN"></b></div>
     <div class="status" id="eStatus"></div>
@@ -290,11 +293,11 @@ body.touch #coach{bottom:auto;top:130px;font-size:14px}
     <canvas id="radar" width="300" height="300"></canvas>
     <div id="sailInfo">
       <div><span class="big" id="knots">0</span> kn</div>
-      <div id="sailBars"><i></i><i></i><i></i></div>
+      <div id="sailBars"><i></i><i></i><i></i></div><div id="oarDial" class="hidden"><b>◀</b><b>■</b><b>▶</b></div>
       <div id="sailName">Full sail</div>
       <div id="pos" class="bad"></div>
       <div id="windName"></div>
-      <div id="oars" class="hidden" data-tapkey="r"><kbd>R</kbd> <span id="oarName"></span><div class="t"><i id="stam"></i></div></div>
+      <div id="oars" class="hidden"><span id="oarName"></span><div class="t"><i id="stam"></i></div></div>
     </div>
   </div>
   <div id="coach" class="hidden"></div>
@@ -304,10 +307,11 @@ body.touch #coach{bottom:auto;top:130px;font-size:14px}
     <div id="ammo"></div>
     <div class="battery" id="bStbd" data-fire="stbd"><div>STBD <kbd>E</kbd> ▶</div><div class="g"><i></i></div><div class="s"></div></div>
     <div class="battery hidden" id="bBow" data-fire="bow"><div>▲ BOW <kbd>F</kbd></div><div class="g"><i></i></div><div class="s"></div></div>
+    <div class="battery hidden" id="bStern" data-fire="stern"><div>▼ STERN <kbd>C</kbd></div><div class="g"><i></i></div><div class="s"></div></div>
   </div>
   <div id="help" class="panel" data-tapkey="h">
     <div class="tip"><kbd>H</kbd> keys</div>
-    <div class="all"><kbd>A</kbd><kbd>D</kbd> rudder · <kbd>W</kbd><kbd>S</kbd> sail<br><kbd>Space</kbd> fire · <kbd>Q</kbd><kbd>E</kbd> one side<br><kbd>1</kbd>–<kbd>4</kbd> shot · <kbd>B</kbd> board inside her ring<br><kbd>V</kbd> camera · <kbd>P</kbd> pause · <kbd>M</kbd> mute<br><kbd>T</kbd> next target · <kbd>G</kbd> anchor (A/D still turn her)<br><kbd>R</kbd> oars · <kbd>F</kbd> bow guns</div>
+    <div class="all"><kbd>A</kbd><kbd>D</kbd> rudder · <kbd>W</kbd><kbd>S</kbd> sail<br><kbd>Space</kbd> fire · <kbd>Q</kbd><kbd>E</kbd> one side<br><kbd>1</kbd>–<kbd>4</kbd> shot · <kbd>B</kbd> board inside her ring<br><kbd>V</kbd> camera · <kbd>P</kbd> pause · <kbd>M</kbd> mute<br><kbd>T</kbd> next target · <kbd>G</kbd> anchor (A/D still turn her)<br><kbd>W</kbd><kbd>S</kbd> oars, <kbd>Shift</kbd> sprint on a galley · <kbd>F</kbd><kbd>C</kbd> bow / stern guns</div>
   </div>
   <div id="boardGo" class="hidden" data-tapkey="b"></div>
   <div id="touch">
@@ -319,7 +323,7 @@ body.touch #coach{bottom:auto;top:130px;font-size:14px}
     <div class="tb" id="tbTgt" data-tap="t">Target</div>
     <div class="tb" id="tbAnc" data-tap="g">Anchor</div>
     <div class="tb" id="tbFire" data-tap=" ">FIRE</div>
-    <div class="tb hidden" id="tbOar" data-tap="r">Oars</div>
+    <div class="tb hidden" id="tbOar" data-key="shift">Sprint</div>
     <div class="tb mini" id="tbPause" data-tap="p" aria-label="Pause">❚❚</div>
     <div class="tb mini fsBtn" id="tbFull" data-fs="1" aria-label="Full screen">⛶</div>
   </div>

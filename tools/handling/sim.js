@@ -19,7 +19,7 @@
     const W = G.api.world, P = G.player;
     G.api.clearShips(); W.islands = []; W.pieces = []; W.shoals = []; W.currentAt = null;
     W.setWind(WIND, str, true); W.wind.steady = true; W.wind.timer = 1e9; W.wind.next = null;
-    P.oar = 0; P.fire = 0;
+    P.oar = P.spec.oars ? 1 : 0; P.sprint = false; P.fire = 0; P.stamina = 1; P.spent = false; // a galley rows (she has no sails to set)
     return { W, P };
   }
   const offOf = (s) => wrap(s.heading - WIND); // 0 running before the wind, +-PI head to wind
@@ -33,10 +33,10 @@
   function fly(P, secs, ctl, sail) {
     const track = [];
     let t = 0, done = null; const o = [0, 0]; // the sea has edges: past 400 yd she is moved back to the middle, and the track carries the offset
-    G.bot = (me) => { const r = ctl(me, t); me.input.turn = r.turn; me.sailLevel = r.sail ?? sail; if (r.done && done == null) done = t; };
+    G.bot = (me) => { const r = ctl(me, t); me.input.turn = r.turn; me.sailLevel = r.sail ?? sail ?? 0; if (r.oar != null) { me.sprint = r.oar === 2; me.oar = Math.min(r.oar, 1); } if (r.done && done == null) done = t; };
     for (let i = 0; t < secs; i++, t += dt) {
       if (Math.hypot(P.pos.x, P.pos.z) > 400) { o[0] += P.pos.x; o[1] += P.pos.z; P.pos.x = 0; P.pos.z = 0; }
-      if (i % 5 === 0) track.push([r1(P.pos.x + o[0]), r1(P.pos.z + o[1]), Math.round(P.heading * 100) / 100, r1(P.speed)]);
+      if (i % 5 === 0) track.push([r1(P.pos.x + o[0]), r1(P.pos.z + o[1]), Math.round(P.heading * 100) / 100, r1(P.speed), Math.round((P.stamina ?? 1) * 100) / 100, P.spent ? 1 : 0]);
       G.tick(dt, 1);
       if (P.stop) break;
     }
@@ -89,6 +89,21 @@
     chainTack: { secs: 40, torn: 0.4, run(P, sail) { const c = closeHauled(P); P.sails = P.sailsMax * this.torn; settle(P, headingFor(c), sail); return fly(P, this.secs, turnTo(1, -c), sail); } },
     // clawing off a lee shore: lying beam-on to the wind with no way on, 40 yd from rocks to leeward, she makes sail and comes up close-hauled
     leeShore: { secs: 45, shore: -40, run(P, sail) { const h = headingFor(-PI / 2); place(P, h, 0); const c = closeHauled(P); return fly(P, this.secs, (me) => ({ turn: steer(me, headingFor(-c)) }), sail); } },
+    // Oared ships only. Sprint from rest straight into the wind until her oarsmen are spent, lie still until they
+    // have their breath, then row on
+    sprint: { secs: 90, oared: true, run(P) {
+      const h = headingFor(PI); place(P, h, 0); let was = false;
+      return fly(P, this.secs, (me) => { if (me.spent) was = true; return { turn: steer(me, h), oar: was ? 1 : 2, done: was && !me.spent }; });
+    } },
+    // turn on the spot: no way on, oars held, helm hard over until she has turned 180 degrees
+    pivot: { secs: 20, oared: true, run(P) {
+      place(P, headingFor(PI / 2), 0); let turned = 0, last = P.heading;
+      return fly(P, this.secs, (me) => { turned += Math.abs(wrap(me.heading - last)); last = me.heading; return { turn: 1, oar: 0, done: turned >= PI }; });
+    } },
+    // back water from rest for 20 s, beam-on to the wind, holding her heading
+    backWater: { secs: 20, oared: true, run(P) { const h = headingFor(PI / 2); place(P, h, 0); return fly(P, this.secs, (me) => ({ turn: steer(me, h), oar: -1 })); } },
+    // rest from rest for 30 s beam-on: how far the wind alone sets her
+    drift: { secs: 30, oared: true, run(P) { const h = headingFor(PI / 2); place(P, h, 0); return fly(P, this.secs, () => ({ turn: 0, oar: 0 })); } },
   };
 
   function metrics(name, P, r) {
@@ -100,11 +115,19 @@
     if (name === 'beat') m.upwind = r1(last[1]), m.vmg = r1(last[1] / MANOEUVRES.beat.secs);
     if (name === 'leeShore') { m.closest = r1(Math.min(...z) - MANOEUVRES.leeShore.shore); m.ashore = Math.min(...z) < MANOEUVRES.leeShore.shore; }
     if (name === 'gather') m.dist = r1(Math.hypot(last[0], last[1]));
+    if (name === 'sprint') {
+      const i = tr.findIndex((p) => p[5]);
+      m.spentAt = i < 0 ? null : r1(i * 0.25); m.ran = i < 0 ? null : r1(Math.hypot(tr[i][0], tr[i][1]));
+      m.vmax = r1(Math.max(...tr.map((p) => p[3]))); m.breath = r.done == null || i < 0 ? null : r1(r.done - i * 0.25);
+    }
+    if (name === 'pivot' || name === 'drift') m.moved = r1(Math.hypot(last[0], last[1]));
+    if (name === 'backWater') { m.astern = r1(Math.hypot(last[0], last[1])); m.vback = r1(-Math.min(...tr.map((p) => p[3]))); m.stamina = last[4]; }
     return m;
   }
 
   window.HS = {
     names: Object.keys(MANOEUVRES),
+    oared: Object.keys(MANOEUVRES).filter((k) => MANOEUVRES[k].oared),
     shore: MANOEUVRES.leeShore.shore,
     manoeuvre(hull, str, name) {
       const { P } = open(hull, str), M = MANOEUVRES[name], r = M.run(P, SAIL(str));
@@ -135,10 +158,13 @@
       let side = 1, t = 0, caught = null;
       const steerFor = (s, desired) => { // like an AI captain: never into the no-go wedge unless rowing
         const up = wrap(desired - (WIND + PI)), lim = noGo(s) + 0.3;
-        if (Math.abs(up) < lim && !(s.spec.oars && s.oar)) desired = WIND + PI + (up >= 0 ? 1 : -1) * lim;
+        if (Math.abs(up) < lim && !(s.spec.oars && s.stroke)) desired = WIND + PI + (up >= 0 ? 1 : -1) * lim;
         return steer(s, desired);
       };
+      // galleys row, and sprint while their oarsmen are fresh, as an AI captain drives them
+      const stroke = (s) => { if (s.spec.oars) { s.oar = 1; s.sprint = s.stamina > (s.sprint ? 0.1 : 0.45); } };
       G.bot = (me) => {
+        stroke(me); stroke(B);
         const k = Math.floor(t / 40), want = k % 2 ? -1 : 1;
         if (how === 'upwind') { if (want !== side) side = want; B.input.turn = steer(B, headingFor(side * cB)); } else B.input.turn = steer(B, runB);
         B.sailLevel = sail;
