@@ -52,8 +52,9 @@ export const HULLS = {
 };
 
 // Shore works (rules in fort.js). B is the footprint, D the height of the gun platform; `bow` is its one battery, which
-// fires along its heading. `hull` is its walls and `crew` its garrison. No rig, no speed: it fights where it stands.
-// guard is how well its guns are covered: the higher, the likelier a hit is to dismount one.
+// fires along its heading, and `crew` its garrison. No rig, no speed, nothing to sink: it fights where it stands until
+// its guns are dismounted or its garrison is spent. guard is how exposed its guns are: the higher, the likelier a hit
+// is to dismount one. (`hull` is only there because a Ship has one; shot does not wear it down.)
 export const FORTS = {
   battery: { cls: 'Shore battery', fixed: true, L: 18, B: 18, D: 6, hull: 300, crew: 40, melee: 1.5, reload: 9, cal: 1, bow: { n: 4, cal: 1, arc: 0.75 }, guard: 1, disp: 0.03, stock: { fire: 6 }, ai: { range: 200, plan: 'round' } },
   castle: { cls: 'Castle', fixed: true, L: 24, B: 24, D: 9, hull: 800, crew: 90, melee: 1.6, reload: 8, cal: 2, bow: { n: 6, cal: 2, arc: 0.7 }, guard: 0.7, disp: 0.03, stock: { fire: 8 }, ai: { range: 260, plan: 'round' } },

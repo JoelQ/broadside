@@ -174,7 +174,7 @@ const said = {};
 function toastOnce(key, gap, ...a) { if ((said[key] || -99) + gap > G.t) return; said[key] = G.t; toast(...a); }
 const _v = new Vec3(), _m = new Vec3(), _l = new Vec3();
 // Damage is summed per volley and shown once, so you can read what a broadside did.
-// On a fort the same three are its walls, the guns knocked off their carriages, and its garrison.
+// On a fort: the guns knocked off their carriages, and its garrison.
 function tally(ship, hull, sail, crew, rake, pos, guns = 0) {
   const a = ship.acc || (ship.acc = { hull: 0, sail: 0, crew: 0, guns: 0, rake: false, t: 0, pos: new Vec3() });
   if (a.t <= 0) { a.t = 0.55; a.hull = a.sail = a.crew = a.guns = 0; a.rake = false; }
@@ -184,7 +184,7 @@ function flushTally(ship, dt) {
   const a = ship.acc;
   if (!a || a.t <= 0 || (a.t -= dt) > 0) return;
   const parts = [], fort = ship.isFort;
-  if (a.hull >= 1) parts.push(`−${Math.round(a.hull)} ${fort ? 'walls' : 'hull'}`);
+  if (a.hull >= 1) parts.push(`−${Math.round(a.hull)} hull`);
   if (a.sail >= 1) parts.push(`−${Math.round(a.sail)} sails`);
   if (a.guns >= 1) parts.push(a.guns > 1 ? `${a.guns} guns dismounted` : 'gun dismounted');
   if (a.crew >= 1) parts.push(`−${Math.round(a.crew)} ${fort ? 'garrison' : 'crew'}`);
@@ -294,10 +294,9 @@ function hullHit(b, ship) {
   let m = b.dmg, rake = 0;
   // a raking shot ploughs the whole length of the deck, so the longer the ship the worse it is
   if (Math.abs(d) > 0.78 && !ship.spec.fixed) { rake = (d > 0 ? 1.8 : 1.5) * clamp(ship.spec.L / 30, 0.8, 1.5); m *= rake; }
-  // masonry shrugs off light shot: a battery is battered down by weight of metal (fort.js)
+  // a fort has nothing to sink: what a ball can do to it is dismount a gun (fort.js)
   const fort = ship.isFort;
-  if (fort) m *= FORT.stone[b.cal.name];
-  const hd = A.hull * m, sd = b.ammo !== 'chain' ? Math.min(ship.sails, A.sail * 0.4 * ship.rigCover) : 0;
+  const hd = fort ? 0 : A.hull * m, sd = b.ammo !== 'chain' ? Math.min(ship.sails, A.sail * 0.4 * ship.rigCover) : 0;
   ship.hull -= hd; ship.sails -= sd;
   // a solid ball through an embrasure or over the parapet knocks a gun off its carriage
   let guns = 0;
@@ -567,7 +566,7 @@ function shipOut(s, how) {
   else { s.struck = true; s.fire = 0; s.anchored = false; if (foe) { if (how === 'captured') G.stats.captured++; else G.stats.sunk++; } }
   if (how === 'blown') { fx.wood(_v.set(s.pos.x, s.spec.D + 2, s.pos.z).clone(), 40); for (let i = 0; i < 14; i++) fx.flame(s.pos.x + vrand(-6, 6), s.spec.D + vrand(0, 9), s.pos.z + vrand(-6, 6)); sfx.cannon(1); G.shake = 1.4; if (!s.spec.fixed) s.sinking = Math.max(s.sinking, 0.01); }
   if (near && s !== G.player) {
-    const silenced = { breached: 'is silenced: her walls are breached', dismounted: 'is silenced: her last gun is dismounted', garrison: 'is silenced: too few gunners left to serve the guns' }[s.silenced] || (s.isFort ? 'is stormed and silenced' : 'is silenced');
+    const silenced = { dismounted: 'is silenced: her last gun is dismounted', garrison: 'is silenced: too few gunners left to serve the guns' }[s.silenced] || (s.isFort ? 'is stormed and silenced' : 'is silenced');
     const msg = { sunk: 'is going down!', struck: 'strikes — a floating wreck', captured: foe ? 'is yours!' : 'has been taken!', silenced, blown: 'blows up!', fled: 'has run for it, out of the fight', escaped: 'has got away!' }[how];
     toast(`${s.name} ${msg}`, foe && how !== 'escaped' ? 'big' : 'bad', 4000); sfx.horn(foe && how !== 'escaped');
   }
@@ -577,10 +576,9 @@ function fates() {
   for (const s of G.ships) {
     if (s.out || s === G.player) continue;
     if (s.isFort) {
-      // a fort: its last gun dismounted, its walls breached or its garrison spent (fort.js)
+      // a fort: its last gun dismounted or its garrison spent (fort.js)
       const why = s.silencedBy();
       if (why) { s.silenced = why; shipOut(s, 'silenced'); continue; }
-      if (s.remounted) { s.remounted = false; if (s.side !== G.player.side && G.state === 'battle') floater('Gun remounted', 'bad', _v.set(s.pos.x, s.mastH * 0.7, s.pos.z).clone()); }
     } else if (s.hull <= 0) { shipOut(s, 'sunk'); continue; }
     else if (!s.spec.noStrike && s.hullR < 0.15) { shipOut(s, 'struck'); continue; }
     // powder: a fire in a magazine ends things at once

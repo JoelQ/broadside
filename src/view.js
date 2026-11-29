@@ -326,14 +326,15 @@ function setupHudNames() {
 function ammoTip(k) { $('ammoTip').textContent = `${AMMO[k].long}: ${AMMO[k].tip}`; G.tipT = 3.5; }
 let hudTick = 0;
 const rctx = $('radar').getContext('2d');
-// A ship shows her hull, sails and crew; a fort its walls, the guns still on their carriages, and its garrison.
-const LABELS = { ship: ['Hull', 'Sails', 'Crew'], fort: ['Walls', 'Guns', 'Garrison'] };
+// A ship shows her hull, sails and crew; a fort only the guns still on their carriages, and its garrison.
+const LABELS = { ship: ['Hull', 'Sails', 'Crew'], fort: ['', 'Guns', 'Garrison'] };
 function setBars(pre, s) {
   const kind = s.isFort ? 'fort' : 'ship', panel = $(pre + 'Panel');
   if (panel.dataset.kind !== kind) {
     panel.dataset.kind = kind;
     panel.querySelectorAll('.bar > span').forEach((el, i) => { if (i < 3) el.textContent = LABELS[kind][i]; });
     panel.querySelector('.bar.sail').classList.toggle('guns', !!s.isFort);
+    panel.querySelector('.bar.hull').classList.toggle('hidden', !!s.isFort);
   }
   const mid = s.isFort ? s.gunsR : s.sailR;
   $(pre + 'Hull').style.width = s.hullR * 100 + '%'; $(pre + 'Sail').style.width = mid * 100 + '%'; $(pre + 'Crew').style.width = s.crewR * 100 + '%';
@@ -360,7 +361,7 @@ function updatePips(p, battle) {
     if (q.behind || q.x < 0 || q.x > VW || q.y < 0 || q.y > VH) { el.style.display = 'none'; continue; }
     el.style.display = ''; el.className = 'pip ' + (!s.active ? 'out' : s.side === p.side ? 'friend' : 'foe');
     el.style.transform = `translate(-50%,-100%) translate(${q.x}px,${q.y}px)`;
-    if (hudTick % 4 === 0) { el.firstChild.textContent = s.name + (!s.active ? (s.out === 'captured' ? ' · taken' : ' · struck') : s.aground > 0 ? ' · aground' : ''); el.querySelector('i').style.width = s.hullR * 100 + '%'; oarBar(el.querySelector('.st'), s); }
+    if (hudTick % 4 === 0) { el.firstChild.textContent = s.name + (!s.active ? (s.out === 'captured' ? ' · taken' : s.out === 'silenced' ? ' · silenced' : ' · struck') : s.aground > 0 ? ' · aground' : ''); el.querySelector('i').style.width = (s.isFort ? s.gunsR : s.hullR) * 100 + '%'; oarBar(el.querySelector('.st'), s); }
   }
 }
 function updateHUD(dt) {
@@ -417,7 +418,7 @@ function updateHUD(dt) {
   if (++hudTick % 4) return;
   setBars('p', p);
   $('ePanel').style.visibility = e ? '' : 'hidden';
-  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 ? (s.isFort ? 'Walls crumbling' : 'Taking on water') : '', s.sailR < 0.3 && !s.isFort ? 'Rigging in tatters' : '', s.isFort && s.active && s.guns < s.gunsMax ? (s.crewR >= 0.5 && s.fire <= 0 ? 'Remounting a gun' : 'Too few hands to remount') : ''].filter(Boolean).join(' · ');
+  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 && !s.isFort ? 'Taking on water' : '', s.sailR < 0.3 && !s.isFort ? 'Rigging in tatters' : ''].filter(Boolean).join(' · ');
   $('pStatus').textContent = st(p);
   const ob = G.sc.objective, obT = typeof ob === 'function' ? ob() : ob || '';
   if ($('objective').textContent !== obT) $('objective').textContent = obT;
@@ -440,12 +441,12 @@ function updateHUD(dt) {
   setBars('e', e);
   $('eOarRow').classList.toggle('hidden', !e.spec.oars);
   if (e.spec.oars) { $('eOar').style.width = e.stamina * 100 + '%'; $('eOarRow').classList.toggle('spent', !!e.spent); $('eOarN').textContent = e.spent ? 'spent' : e.stamina < 0.3 ? 'tiring' : ''; }
-  if (battle) { tag.querySelector('.d').textContent = `${e.name} · ${Math.round(dist)} yds`; tag.querySelector('.h i').style.width = e.hullR * 100 + '%'; oarBar(tag.querySelector('.st'), e); }
+  if (battle) { tag.querySelector('.d').textContent = `${e.name} · ${Math.round(dist)} yds`; tag.querySelector('.h i').style.width = (e.isFort ? e.gunsR : e.hullR) * 100 + '%'; oarBar(tag.querySelector('.st'), e); }
   $('eStatus').textContent = [e.active ? AMMO[e.ammo].long : e.out === 'captured' ? 'Taken' : e.out === 'silenced' ? 'Silenced' : e.out === 'blown' ? 'Blown up' : 'Out of the fight', st(e)].filter(Boolean).join(' · ');
   // what a boarding would look like, pinned to her marker once you are close
   const near = dist < BOARD_RANGE, slow = relSpeed(p, e) < BOARD_SPEED, warn = !!G.grappler;
   const odds = strength(p) / (strength(e) || 1), o = tag.querySelector('.o');
-  const shaken = readiness(e) < 0.8 ? (e.fire > 0 ? (e.isFort ? ' · the garrison fighting fire' : ' · her crew fighting fire') : e.isFort ? ' · her walls breached' : ' · her crew at the pumps') : '';
+  const shaken = readiness(e) < 0.8 ? (e.fire > 0 ? (e.isFort ? ' · the garrison fighting fire' : ' · her crew fighting fire') : ' · her crew at the pumps') : '';
   const fast = e.speed >= BOARD_SLOW * p.spec.mods.boardSpeed;
   o.textContent = battle && boardable && dist < 170 ? `Board: ${Math.round(strength(p))} v ${Math.round(strength(e))}${fast ? ' · too fast to grapple, slow her' : near && !slow ? ' · match her speed' : shaken}` : '';
   o.className = 'o ' + (odds > 1.15 ? 'good' : odds > 0.87 ? '' : 'bad');
