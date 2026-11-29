@@ -306,7 +306,7 @@ const assaultMouth = {
       player: { x: -60, z: -560, h: 0.1, speed: 7 },
       ships: [
         koules(c, false),
-        { id: 'battery', spec: shipSpec('battery', c.foe, 'The mole battery', 'line', { magazine: 0.1, crew: 75 }), side: 1, x: MOLE_HEAD[0], z: MOLE_HEAD[1], h: PI + 0.3 },
+        { id: 'battery', spec: shipSpec('battery', c.foe, 'The mole battery', 'line', { magazine: 0.075, crew: 75 }), side: 1, x: MOLE_HEAD[0], z: MOLE_HEAD[1], h: PI + 0.3 },
         { id: 'guard', spec: shipSpec('galliot', c.foe, c.names.picket, 'line'), side: 1, x: 60, z: 10, h: PI },
       ],
       focus: 'battery',
