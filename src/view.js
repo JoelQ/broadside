@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WorldView } from './world.js';
 import { FX, Sfx } from './fx.js';
 import { ShipView } from './shipview.js';
-import { AMMO, AMMO_KEYS, CAL, SAILS, STROKES, TOP, noGoHalf, wrap, clamp, pointOfSail } from './ship.js';
+import { AMMO, AMMO_KEYS, CAL, SAILS, STROKES, TOP, noGoHalf, wrap, clamp, pointOfSail, rigBears } from './ship.js';
 import { ENEMIES, kitCost, SHOPS, REPAIR } from './data.js';
 import { HULLS } from './fleet.js';
 import { buildHarbor, rowboat, barrel, crate } from './harbor.js';
@@ -204,7 +204,36 @@ function shipFx(s, dt) {
       fx.foam(bx, world.height(bx, bz) + 0.3, bz, s.fwdZ * side * v * 0.35, -s.fwdX * side * v * 0.35, 1.2 + v * 0.08, 1.4);
     }
   }
+  // pressed hard, her lee bow buries and throws spray
+  if (v > 4 && s.heel > 0.8 && Math.random() < (s.heel - 0.8) * 0.5) {
+    const lee = Math.sign(Math.sin(wrap(world.wind.dir - s.heading))) || 1, bx = s.pos.x + s.fwdX * sp.L * 0.35 - s.fwdZ * lee * sp.B * 0.5, bz = s.pos.z + s.fwdZ * sp.L * 0.35 + s.fwdX * lee * sp.B * 0.5;
+    fx.splash(_m.set(bx, world.height(bx, bz) + 0.5, bz), 0.25 + Math.min(0.35, (s.heel - 0.8) * 0.4));
+  }
   if (s.sinking > 0 && s.sinking < 7) fx.splash(_m.set(s.pos.x + vrand(-6, 6), 0.3, s.pos.z + vrand(-8, 8)), 0.4);
+}
+
+// ---------- gusts: dark water running down the wind (sea.js gustAt) ----------
+const gustTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.55, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+const gustMeshes = [];
+function gusts() {
+  const list = G.state === 'battle' || G.state === 'boarding' || G.state === 'ending' ? world.gusts : [];
+  while (gustMeshes.length < list.length) {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x06121e, map: gustTex, transparent: true, opacity: 0, depthWrite: false, depthTest: false, fog: false }));
+    m.renderOrder = 2; scene.add(m); gustMeshes.push(m);
+  }
+  gustMeshes.forEach((m, i) => {
+    const q = list[i];
+    m.visible = !!q;
+    if (!q) return;
+    m.position.set(q.x, world.height(q.x, q.z) + 0.6, q.z); m.scale.set(q.r * 1.15, 1, q.r * 0.85); m.rotation.y = world.wind.dir;
+    m.material.opacity = Math.min(0.7, 0.3 + q.amp * 0.9) * q.k;
+  });
 }
 
 // ---------- marks on the water ----------
@@ -233,7 +262,7 @@ function battleHud() {
   $('bBow').classList.toggle('hidden', !G.player.bat.bow); $('bStern').classList.toggle('hidden', !G.player.bat.stern);
   const oared = !!G.player.spec.oars; $('tbUp').textContent = oared ? 'Oars +' : 'Sail +'; $('tbDn').textContent = oared ? 'Oars −' : 'Sail −';
   $('bPort').classList.toggle('hidden', !G.player.bat.port); $('bStbd').classList.toggle('hidden', !G.player.bat.stbd);
-  $('oars').classList.toggle('hidden', !G.player.spec.oars); $('sailBars').classList.toggle('hidden', oared); $('oarDial').classList.toggle('hidden', !oared); $('pSailRow').classList.toggle('hidden', oared); $('tbOar').classList.toggle('hidden', !oared); // an oared ship has no canvas to watch
+  $('oars').classList.toggle('hidden', !G.player.spec.oars); $('rig').classList.toggle('hidden', oared); $('sailBars').classList.toggle('hidden', oared); $('oarDial').classList.toggle('hidden', !oared); $('pSailRow').classList.toggle('hidden', oared); $('tbOar').classList.toggle('hidden', !oared); // an oared ship has no canvas to watch
 }
 function target(e, range) {
   BOARD_RANGE = range;
@@ -420,7 +449,7 @@ function updateHUD(dt) {
   if (++hudTick % 4) return;
   setBars('p', p);
   $('ePanel').style.visibility = e ? '' : 'hidden';
-  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 && !s.isFort ? 'Taking on water' : '', s.sailR < 0.3 && !s.isFort && !s.spec.oars ? 'Rigging in tatters' : ''].filter(Boolean).join(' · ');
+  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 && !s.isFort ? 'Taking on water' : '', s.sailR < 0.3 && !s.isFort && !s.spec.oars ? 'Rigging in tatters' : '', s.strain > 0.5 && s !== p ? 'Straining her rig' : ''].filter(Boolean).join(' · ');
   $('pStatus').textContent = st(p);
   const ob = G.sc.objective, obT = typeof ob === 'function' ? ob() : ob || '';
   if ($('objText').textContent !== obT) $('objText').textContent = obT;
@@ -451,7 +480,13 @@ function updateHUD(dt) {
   else [...$('sailBars').children].forEach((el, i) => el.classList.toggle('on', i < lv));
   const pos = pointOfSail(off, p.spec.point), wn = world.windName();
   $('pos').textContent = p.aground > 0 ? 'Aground!' : pos === 'In irons' && world.wind.str > 0.3 && !p.spec.oars ? 'In irons!' : '';
-  $('windName').textContent = wn === 'Breeze' ? '' : wn; $('windName').className = wn === 'Gale' ? 'bad' : '';
+  $('windName').textContent = wn === 'Breeze' ? '' : wn;
+  if (!p.spec.oars) { // the rig: how hard she is pressed (RIG in ship.js); it creaks as it nears carrying away
+    const k = p.strain, sw = $('strain');
+    sw.style.width = k * 100 + '%'; sw.className = k > 0.7 ? 'bad' : k > 0.35 ? 'warn' : '';
+    $('rigName').textContent = 'Rig: ' + (k > 0.7 ? 'groaning, ease her!' : k > 0.35 ? 'straining' : p.pressure / rigBears(p) > 0.85 ? 'pressed' : 'easy');
+    if (k > 0.45 && (G.creakT = (G.creakT || 0) - dt) <= 0) { sfx.creak(); G.creakT = 1.6 - k * 1.2; }
+  }
   if (p.spec.oars) { $('oarName').textContent = 'Oarsmen: ' + (p.spent ? 'spent, they need their breath' : p.sprinting ? (p.stamina < 0.3 ? 'tiring fast' : 'spending their wind') : p.stamina < 1 ? 'getting their wind back' : 'fresh · hold Shift to sprint'); $('stam').style.width = p.stamina * 100 + '%'; }
   drawRadar(p, e);
   if (!e) { $('boardGo').classList.add('hidden'); return; }
@@ -775,6 +810,7 @@ function frame(dt) {
   if (home) harbor.update(dt);
   else for (const s of G.ships) shipFx(s, dt);
   balls(dt);
+  gusts();
   fx.update(dt);
   updateCamera(dt);
   worldView.update(dt, camera.position);

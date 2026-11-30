@@ -68,6 +68,17 @@ export const ENVS = {
 };
 
 
+// how gusts come: see Sea.gustAt
+export const GUST = {
+  rate: 0.055, // gusts born per second for each sailing ship in the fight, in a working breeze; goes as strength squared
+  amp: 0.13, // how much a gust adds to a working breeze; goes as strength cubed, so a gale's squalls are four times a breeze's puffs
+  speed: 20, // yd/s it runs down the wind
+  lead: 6, // seconds of warning: it is born this far upwind of the ship it is meant for
+  spread: 70, // and up to this far to either side, so not every gust hits
+  r: [50, 90], // its radius, yd
+  rise: 2, fall: 3, // seconds to build and to die away
+};
+
 const NONE = { env() {}, island() {}, islands() {}, coast() {}, clearIslands() {}, shoals() {} };
 
 export class Sea {
@@ -76,6 +87,7 @@ export class Sea {
     this.time = 0;
     this.amp = 1;
     this.wind = { dir: 0.6, target: 0.6, timer: 40, str: 1, strTarget: 1, base: 1, steady: false };
+    this.gusts = [];
     this.shoals = []; this.currentAt = null; this.envName = 'noon';
     this.islands = []; this.coasts = []; this.moles = []; this.pieces = []; this.pieceGrid = new Map();
     this.setEnv('noon');
@@ -125,7 +137,7 @@ export class Sea {
     }
     return y;
   }
-  clearIslands() { this.islands = []; this.coasts = []; this.moles = []; this.pieces = []; this.pieceGrid = new Map(); this.view.clearIslands(); this.setShoals([]); this.currentAt = null; this.setWind(undefined, 1, true); this.wind.steady = false; this.wind.next = null; }
+  clearIslands() { this.islands = []; this.coasts = []; this.moles = []; this.pieces = []; this.pieceGrid = new Map(); this.view.clearIslands(); this.setShoals([]); this.currentAt = null; this.gusts = []; this.setWind(undefined, 1, true); this.wind.steady = false; this.wind.next = null; }
   // wind strength: 0 is a dead calm, 1 a working breeze, 1.6 a gale
   setWind(dir, str, now) {
     const w = this.wind;
@@ -157,8 +169,38 @@ export class Sea {
     for (const o of list) this.islands.push({ x: o.x, z: o.z, r: o.r * 0.8, h: o.h });
     this.view.islands(list);
   }
-  update(dt) {
+  // Gusts: patches of stronger wind that run down the wind over the water. The harder it blows the more often they
+  // come and the harder they hit: a breeze has small puffs, a gale hard squalls. Each is born upwind of a ship in the
+  // fight, so it is seen coming (dark water, drawn by world.js) a few seconds before it arrives.
+  gustAt(x, z) {
+    let g = 0;
+    for (const q of this.gusts) {
+      const d2 = ((x - q.x) ** 2 + (z - q.z) ** 2) / (q.r * q.r);
+      if (d2 < 1) g += q.amp * q.k * (1 - d2) ** 2;
+    }
+    return g;
+  }
+  // the wind's strength where a ship is: the wind, and any gust passing over her
+  strAt(x, z) { return Math.max(0, this.wind.str + (this.gusts.length ? this.gustAt(x, z) : 0)); }
+  stirGusts(dt, ships) {
+    const w = this.wind, sx = Math.sin(w.dir), sz = Math.cos(w.dir);
+    for (const q of this.gusts) {
+      q.t += dt; q.x += sx * GUST.speed * dt; q.z += sz * GUST.speed * dt;
+      q.k = Math.min(1, q.t / GUST.rise, (q.life - q.t) / GUST.fall);
+    }
+    this.gusts = this.gusts.filter((q) => q.t < q.life);
+    if (!ships || w.base < 0.2) return;
+    const rate = GUST.rate * w.base ** 2;
+    for (const s of ships) {
+      if (s.spec.fixed || s.spec.oars || !s.active || rng() >= rate * dt) continue;
+      const up = GUST.lead * GUST.speed, side = (rng() - 0.5) * 2 * GUST.spread, r = GUST.r[0] + rng() * (GUST.r[1] - GUST.r[0]);
+      const amp = GUST.amp * w.base ** 3 * (0.7 + rng() * 0.6);
+      this.gusts.push({ x: s.pos.x - sx * up + sz * side, z: s.pos.z - sz * up - sx * side, r, amp, t: 0, k: 0, life: (2 * up + 2 * r) / GUST.speed });
+    }
+  }
+  update(dt, ships) {
     this.time += dt;
+    this.stirGusts(dt, ships);
     const w = this.wind;
     w.timer -= dt;
     // the next shift is decided a little before it arrives, so a good pilot can call it

@@ -276,9 +276,9 @@ function launch(p) {
     }
     gauge = hasGauge(ship, tgt) ? 0.75 : hasGauge(tgt, ship) ? 1.15 : 1;
   }
-  // nothing steadies a gun like not moving; under oars it goes with the stroke (OARS.aim)
-  const steady = ship.spec.fixed || ship.anchored ? 0.75 : ship.spec.oars ? OARS.aim[ship.stroke + 1] * (ship.sprinting ? OARS.sprintAim : 1) : SAILS[ship.sailLevel].aim;
-  const spread = ship.disp * (ammo === 'grape' ? 1.15 : 1) * (1.25 - 0.25 * ship.crewR) * steady * gauge * ((tgt && tgt.evade) || 1) * (world.wind.str > 1.3 ? Math.min(1.5, 1 + 0.5 / ship.mass) : 1); // a big hull rolls less in a gale
+  // nothing steadies a gun like not moving; under oars it goes with the stroke (OARS.aim), under sail with her heel (RIG)
+  const steady = ship.spec.fixed || ship.anchored ? 0.75 : ship.spec.oars ? OARS.aim[ship.stroke + 1] * (ship.sprinting ? OARS.sprintAim : 1) : ship.heelAim;
+  const spread = ship.disp * (ammo === 'grape' ? 1.15 : 1) * (1.25 - 0.25 * ship.crewR) * steady * gauge * ((tgt && tgt.evade) || 1);
   aim += gauss() * spread * 1.6;
   const v = A.speed * (1 + gauss() * 0.02), v2 = v * v;
   const disc = v2 * v2 - GRAV * (GRAV * dist * dist + 2 * h * v2);
@@ -460,7 +460,7 @@ const prize = (e) => Math.round((e.spec.bounty * (1 + clamp(e.hullR, 0, 1))) / 1
 function resetPlayerForBattle() {
   const p = G.player;
   p.reload = {}; for (const k of p.sides) p.reload[k] = 0;
-  p.fire = 0; p.ammo = 'round'; p.sinking = 0; p.struck = false; p.out = null; p.boardView = null; p.input.turn = 0;
+  p.fire = 0; p.strain = 0; p.ammo = 'round'; p.sinking = 0; p.struck = false; p.out = null; p.boardView = null; p.input.turn = 0;
   p.anchored = false; p.aground = 0; p.offT = 0; p.weighT = 0; p.stamina = 1; p.oar = p.spec.oars ? 1 : 0; p.sprint = false; p.backOff = null; p.grapple = 0;
 }
 function beginScenario(sc) {
@@ -646,7 +646,13 @@ function battleUpdate(dt) {
   const alongside = e && e.side !== p.side && !e.sinking && e.out !== 'captured' && e.out !== 'blown' && sep(p, e) < BOARD_RANGE && relSpeed(p, e) < BOARD_SPEED && G.boardCd <= 0;
   G.canBoard = alongside && e.speed < grappleSpeed(p) && (e.active || G.sc.boardWrecks);
   if (p.sailLevel > 0 && p.speed < 2.5 && world.wind.str > 0.3 && !p.anchored && p.aground <= 0 && !p.oarSpeed(world) && Math.abs(wrap(p.heading - world.wind.dir)) > Math.PI - noGoHalf(p.spec) + 0.05) toastOnce('irons', 10, 'In irons — turn away from the wind’s eye!', 'bad', 3000);
-  if (world.wind.str > 1.3 && p.sailLevel === TOP) toastOnce('gale', 12, 'Full sail in a gale is tearing the canvas — shorten sail!', 'bad', 3000);
+  if (p.strain > 0.7 && !p.spec.oars) toastOnce('strain', 12, 'The rig is groaning — ease her, or a topmast goes!', 'bad', 3000);
+  for (const s of G.ships) if (s.carriedT) { // a topmast carried away (Ship.strainRig)
+    s.carriedT = 0;
+    if (s === p) { toast('Crack! A topmast has carried away', 'bad', 3500); G.shake = Math.max(G.shake, 0.8); }
+    else if (s.active) floater('Topmast gone!', s.side === p.side ? 'bad' : 'good', _v.set(s.pos.x, s.mastH * 0.9, s.pos.z).clone());
+    sfx.thud(camVol(s.pos));
+  }
   if (world.wind.next != null && !G.windCalled && G.mode === 'campaign' && CAMP.has('pilot') && Math.abs(world.wind.next) > 0.25) { G.windCalled = true; toast(`Pilot: “Wind’s about to shift, ${world.wind.next > 0 ? 'veering' : 'backing'}.”`, '', 3500); }
   if (world.wind.next == null) G.windCalled = false;
   worldNews(p);
@@ -1030,7 +1036,7 @@ function tap(k) {
   if (p.spec.oars && (k === 'w' || k === 'arrowup' || k === 's' || k === 'arrowdown')) setStroke(p, p.oar + (k === 'w' || k === 'arrowup' ? 1 : -1));
   else if (k === 'w' || k === 'arrowup' || k === 's' || k === 'arrowdown') {
     const lv = clamp(p.sailLevel + (k === 'w' || k === 'arrowup' ? 1 : -1), 0, TOP);
-    if (lv !== p.sailLevel) { p.sailLevel = lv; sfx.creak(); floater(SAILS[lv].name + (lv === TOP ? ' — fast, unsteady guns' : lv === 0 ? '' : ' — steadier guns'), '', _m.set(p.pos.x, p.mastH + 6, p.pos.z).clone()); }
+    if (lv !== p.sailLevel) { p.sailLevel = lv; sfx.creak(); floater(SAILS[lv].name, '', _m.set(p.pos.x, p.mastH + 6, p.pos.z).clone()); }
   }
   else if (k === 'q') fire(p, 'port');
   else if (k === 'e') fire(p, 'stbd');
@@ -1078,7 +1084,7 @@ function update(dt) {
   }
   flushTally(p, dt);
   updateBalls(dt);
-  sea.update(dt);
+  sea.update(dt, !home && !hush && (now === 'battle' || now === 'boarding') ? G.ships : null);
 }
 G.newAI = newAI;
 G.tick = (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); };

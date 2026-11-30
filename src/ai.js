@@ -138,7 +138,7 @@ export function updateAI(ai, me, foe, world, dt, api) {
   }
   const up = wrap(desired - upwind);
   if (Math.abs(up) < 0.68 && str > 0.3 && !me.anchored && !(me.spec.oars && me.stroke)) desired = upwind + (up >= 0 ? 1 : -1) * 0.78;
-  if (str > 1.3) sail = Math.min(sail, 2);
+  sail = Math.max(Math.min(sail, 1), sail - easeRig(ai, me));
 
   // islands and the edge of the chart
   const look = 30 + me.speed * 4;
@@ -198,7 +198,13 @@ export function steerTo(me, x, z, world) {
   const up = wrap(desired - (world.wind.dir + Math.PI));
   if (Math.abs(up) < 0.68 && !(me.spec.oars && me.stroke)) desired = world.wind.dir + Math.PI + (up >= 0 ? 1 : -1) * 0.78;
   me.input.turn = clamp(wrap(desired - me.heading) * 2.4, -1, 1);
-  me.sailLevel = 3;
+  me.sailLevel = 3 - easeRig(me.ai || {}, me);
+}
+// a captain eases sail when he hears his rig groan, and sets it again once it has stopped: how many settings to take in
+function easeRig(ai, me) {
+  if (me.spec.oars) return 0;
+  if (me.strain > 0.75) ai.reef = 2; else if (me.strain > 0.5) ai.reef = Math.max(ai.reef || 0, 1); else if (me.strain < 0.15) ai.reef = 0;
+  return ai.reef || 0;
 }
 
 export const newAI = () => ({ think: 0, side: 1, wantBoard: false, fireDelay: 2, grapple: 0 });

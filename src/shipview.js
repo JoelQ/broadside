@@ -23,7 +23,8 @@ export class ShipView {
     const hp = world.height(s.pos.x + fz * 4, s.pos.z - fx * 4), hq = world.height(s.pos.x - fz * 4, s.pos.z + fx * 4);
     const relWind = wrap(world.wind.dir - s.heading);
     const set = SAILS[s.sailLevel].spd;
-    let roll = (hp - hq) / 8 * 0.6 - s.rudder * clamp(s.speed / 12, 0, 1) * 0.07 + Math.sin(relWind) * 0.05 * set;
+    // she heels to leeward with the pressure on her canvas (RIG in ship.js), less the more she weighs
+    let roll = (hp - hq) / 8 * 0.6 - s.rudder * clamp(s.speed / 12, 0, 1) * 0.07 + Math.sin(relWind) * 0.11 * (s.pressure || 0) / Math.sqrt(s.mass);
     let y = (hb + hs) * 0.5 * 0.85, pitch = -Math.atan2(hb - hs, L * 0.7) * 0.8;
     if (s.aground > 0 && !s.spec.fixed) { roll += 0.13 * (s.spec.seedSign || 1); pitch -= 0.05; y += 0.4; }
     if (s.sinking > 0) {
@@ -38,7 +39,10 @@ export class ShipView {
     }
     this.roll += (roll - this.roll) * Math.min(1, dt * 3);
     g.position.set(s.pos.x, s.y, s.pos.z); // the sim works out how she rides (Ship.float)
-    g.rotation.set(pitch, s.heading, this.roll, 'YXZ');
+    // a rig at the edge of what it bears shudders, more the nearer it is to carrying away
+    const shake = clamp((s.strain - 0.4) / 0.6, 0, 1), t = world.time + (s.spec.seedSign || 1) * 3.1;
+    const shud = shake * (Math.sin(t * 19) * 0.6 + Math.sin(t * 31) * 0.4);
+    g.rotation.set(pitch + shud * 0.006, s.heading, this.roll + shud * 0.014, 'YXZ');
 
     // rig: brace yards to the wind, furl by sail level, tatter by damage
     const brace = clamp(Math.sin(relWind) * 0.85, -0.8, 0.8) * (Math.cos(relWind) > -0.5 ? 1 : 0.5);
@@ -49,15 +53,17 @@ export class ShipView {
     const tier = s.sailR > 0.66 ? 0 : s.sailR > 0.3 ? 1 : 2;
     const gone = s.sailR <= 0.02;
     const lee = clamp(Math.sin(relWind) * 5, -1, 1), draw = 0.3 + 0.7 * fill;
-    const lv = s.sailLevel;
+    const lv = s.sailLevel, flog = shake * 0.3;
+    let lost = s.carried || 0; // topmasts carried away (RIG in ship.js): their sails are gone
     this.model.sails.forEach((m, i) => {
+      const fl = 1 + flog * Math.sin(t * 23 + i * 1.7); // straining canvas flogs
       const u = m.userData;
       const want = u.fa ? (lv >= 2 ? 1 : lv === 1 ? 0.5 : 0.08) : lv === 3 ? 1 : lv === 2 ? (u.course ? 0.1 : 1) : lv === 1 ? (u.course ? 0.1 : 0.5) : 0.1;
       u.furl += (want - u.furl) * Math.min(1, dt * 1.6);
       u.lee = (u.lee || 0) + (lee - (u.lee || 0)) * Math.min(1, dt * 2); // fore-and-aft canvas bellies to leeward
-      if (u.jib) { m.scale.x = u.lee * draw; m.visible = lv > 1 && !gone; }
-      else if (u.fa) { m.scale.set(u.lee * draw, u.furl, 1); m.visible = !gone; }
-      else { m.scale.set(1, u.furl, (0.25 + 0.75 * fill) * (0.12 + 0.88 * u.furl)); m.visible = !(gone && i % 2 === 0); }
+      if (u.jib) { m.scale.x = u.lee * draw * fl; m.visible = lv > 1 && !gone; }
+      else if (u.fa) { m.scale.set(u.lee * draw * fl, u.furl, 1); m.visible = !gone; }
+      else { m.scale.set(1, u.furl, (0.25 + 0.75 * fill) * (0.12 + 0.88 * u.furl) * fl); m.visible = !(gone && i % 2 === 0); if (!u.course && lost > 0) { lost--; m.visible = false; } }
       if (tier !== this.sailTier) m.material = this.model.mats[tier][u.emblem];
     });
     this.sailTier = tier;
