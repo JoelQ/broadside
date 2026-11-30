@@ -21,11 +21,15 @@ const SIZES = {
 };
 const sizes = opt('sizes', 'desktop,phone').split(','), huds = opt('hud', 'classic').split(',');
 
-// mission, leg, side, hull; how long to sail in before the picture (or until within `near` yards of her); what is said
+// mission, leg, side, hull; how long to sail in before the picture (or until `until` holds); then `then` sets the moment
+// up and `says` are the messages up when it is taken ([text, kind]: '' small news, 'bad' trouble, 'big' news; a line
+// with "Name: “...”" is someone speaking)
 const SCENES = [
-  { name: 'duel', mission: 'm0', leg: 0, hull: 'brig', t: 60, near: 150, says: ['Pilot: “Wind’s about to shift, veering.”', ['Upwind of her: steadier guns', 'good']] },
-  { name: 'anchorage', mission: 'm1', leg: 0, side: 'ottoman', hull: 'brig', t: 45, says: [] },
-  { name: 'calm-galley', mission: 'm3', leg: 0, side: 'venice', hull: 'galley', t: 40, near: 170, oar: true, says: [['Grapples cut — make sail!', '']] },
+  { name: 'approach', mission: 'm1', leg: 0, side: 'ottoman', hull: 'brig', t: 6, says: ['Manolis: “The battery is on the western point and looks south-west. It was built to stop ships coming the obvious way.”'] },
+  { name: 'broadside', mission: 'm0', leg: 0, hull: 'brig', t: 90, until: 'bears', says: [['Target: Gorgona', '']] },
+  { name: 'boarding', mission: 'm0', leg: 0, hull: 'brig', t: 25, then: 'alongside', says: [] },
+  { name: 'trouble', mission: 'm0', leg: 0, hull: 'brig', t: 50, near: 160, then: 'hurt', says: [['Fires are spreading below!', 'bad'], 'Pilot: “Wind’s about to shift, veering.”'] },
+  { name: 'calm-galley', mission: 'm3', leg: 0, side: 'venice', hull: 'galley', t: 40, near: 170, oar: true, says: [['The galliot strikes her colours!', 'big']] },
 ].filter((s) => !re || re.test(s.name));
 
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -43,11 +47,18 @@ for (const hud of huds) for (const size of sizes) {
       H.setupLeg({ mission: sc.mission, leg: sc.leg, side: sc.side, hull: sc.hull, seed: 1 });
       G.bot = H.bot([{ kill: 'all', move: 'duel', ammo: 'round', board: 'never' }]);
       let t = 0;
-      const near = () => G.enemy && G.api.sep(G.player, G.enemy) < (sc.near || 0);
-      while (t < sc.t && G.state === 'battle' && !near()) { G.tick(0.05, 1); t += 0.05; }
-      if (sc.oar) { G.player.stroke = 1; G.player.sprinting = true; G.player.stamina = 0.55; }
+      const P = G.player, bears = () => G.enemy && P.sides.some((sd) => G.api.inArc(P, sd, G.enemy, 1.0)) && G.api.sep(P, G.enemy) < 200;
+      const done = () => G.enemy && (sc.until === 'bears' ? bears() : G.api.sep(P, G.enemy) < (sc.near || 0));
+      while (t < sc.t && G.state === 'battle' && !done()) { G.tick(0.05, 1); t += 0.05; }
+      const E = G.enemy;
+      if (sc.oar) { P.stroke = 1; P.sprinting = true; P.stamina = 0.55; }
+      for (const sd of P.sides) P.reload[sd] = sc.until === 'bears' && G.api.inArc(P, sd, E, 1.0) ? 0 : Math.max(P.reload[sd], 1.6); // the side that bears loaded, the other loading
+      if (sc.then === 'alongside') { // close aboard her, both slow: the boarding moment
+        const s = Math.sin(P.heading), c = Math.cos(P.heading);
+        E.pos.x = P.pos.x - c * 26; E.pos.z = P.pos.z + s * 26; E.heading = P.heading + 0.2; E.speed = 2; P.speed = 2.5; P.sailLevel = 1; E.sails = E.sailsMax * 0.3;
+      }
+      if (sc.then === 'hurt') { P.fire = 2; P.fireT = 11; P.hull = P.hullMax * 0.24; }
       G.bot = null; G.fast = false; G.paused = false;
-      G.player.reload.port = Math.max(G.player.reload.port, 1.6); // one side loading, one ready: both shown
       G.api.snapCamera();
       G.step(1 / 30, 20);
       for (const s of sc.says) Array.isArray(s) ? G.api.toast(s[0], s[1], 60000) : G.api.toast(s, '', 60000);

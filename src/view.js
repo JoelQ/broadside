@@ -113,8 +113,9 @@ function toast(text, cls = '', ms = 2600) {
   el.className = 'toast ' + cls; el.textContent = text;
   const who = speakerOf(text); // a line someone says gets their face beside it
   if (who) { el.classList.add('said'); el.insertAdjacentHTML('afterbegin', `<span class="face">${portrait(who, { small: true })}</span>`); }
-  box.appendChild(el);
-  while (box.children.length > 3) box.firstChild.remove();
+  const to = (__PLAYTEST__ && HUDLAB.box(el, cls)) || box; // a HUD pitch sorts messages by kind (hudlab.js)
+  to.appendChild(el);
+  while (to.children.length > (+to.dataset.max || 3)) to.firstChild.remove();
   setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 600); }, ms);
 }
 const camVol = (p) => clamp(1 - camera.position.distanceTo(p) / 800, 0, 1) ** 2;
@@ -781,7 +782,7 @@ function frame(dt) {
   worldView.update(dt, camera.position);
   worldView.updateStreaks(dt, home ? harbor.focus : p.pos);
   worldView.updateFeatures(dt, home ? harbor.focus : p.pos);
-  if (now === 'battle' || now === 'boarding' || now === 'ending') { updateHUD(dt); if (__PLAYTEST__) HUDLAB.frame(hudTick); }
+  if (now === 'battle' || now === 'boarding' || now === 'ending') { updateHUD(dt); if (__PLAYTEST__) HUDLAB.frame(hudTick, dt); }
   else { for (const s of G.ships) if (s.arcs) s.arcs.grp.visible = false; windRing.visible = boardRing.visible = false; if ($('pips').firstChild) updatePips(p, false); }
   if (now === 'boarding') updateMelee();
   if (now === 'port') updatePortUI();
