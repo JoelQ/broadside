@@ -204,6 +204,15 @@ function shipFx(s, dt) {
       fx.foam(bx, world.height(bx, bz) + 0.3, bz, s.fwdZ * side * v * 0.35, -s.fwdX * side * v * 0.35, 1.2 + v * 0.08, 1.4);
     }
   }
+  // a topmast carrying away: splinters at the masthead, and the wreck of it going over the side
+  if ((s.carried || 0) !== (s.carriedSeen || 0)) {
+    const more = (s.carried || 0) > (s.carriedSeen || 0); s.carriedSeen = s.carried || 0;
+    if (more) {
+      const lee = Math.sign(Math.sin(wrap(world.wind.dir - s.heading))) || 1;
+      fx.wood(s.toWorld(_l.set(0, s.mastH * 0.85, 0), _m).clone(), 24);
+      for (let k = 0; k < 3; k++) fx.splash(s.toWorld(_l.set(-lee * (sp.B * 0.6 + 2 + k * 2), 0, vrand(-0.25, 0.25) * sp.L), _m).clone(), 0.7);
+    }
+  }
   // pressed hard, her lee bow buries and throws spray
   if (v > 4 && s.heel > 0.8 && Math.random() < (s.heel - 0.8) * 0.5) {
     const lee = Math.sign(Math.sin(wrap(world.wind.dir - s.heading))) || 1, bx = s.pos.x + s.fwdX * sp.L * 0.35 - s.fwdZ * lee * sp.B * 0.5, bz = s.pos.z + s.fwdZ * sp.L * 0.35 + s.fwdX * lee * sp.B * 0.5;
@@ -224,15 +233,15 @@ const gustMeshes = [];
 function gusts() {
   const list = G.state === 'battle' || G.state === 'boarding' || G.state === 'ending' ? world.gusts : [];
   while (gustMeshes.length < list.length) {
-    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x06121e, map: gustTex, transparent: true, opacity: 0, depthWrite: false, depthTest: false, fog: false }));
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x06121e, map: gustTex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
     m.renderOrder = 2; scene.add(m); gustMeshes.push(m);
   }
   gustMeshes.forEach((m, i) => {
     const q = list[i];
     m.visible = !!q;
     if (!q) return;
-    m.position.set(q.x, world.height(q.x, q.z) + 0.6, q.z); m.scale.set(q.r * 1.15, 1, q.r * 0.85); m.rotation.y = world.wind.dir;
-    m.material.opacity = Math.min(0.7, 0.3 + q.amp * 0.9) * q.k;
+    m.position.set(q.x, world.height(q.x, q.z) + 1.2, q.z); m.scale.set(q.r * 1.15, 1, q.r * 0.85); m.rotation.y = world.wind.dir;
+    m.material.opacity = Math.min(0.5, 0.25 + q.amp * 0.6) * q.k;
   });
 }
 
@@ -484,7 +493,10 @@ function updateHUD(dt) {
   if (!p.spec.oars) { // the rig: how hard she is pressed (RIG in ship.js); it creaks as it nears carrying away
     const k = p.strain, sw = $('strain');
     sw.style.width = k * 100 + '%'; sw.className = k > 0.7 ? 'bad' : k > 0.35 ? 'warn' : '';
-    $('rigName').textContent = 'Rig: ' + (k > 0.7 ? 'groaning, ease her!' : k > 0.35 ? 'straining' : p.pressure / rigBears(p) > 0.85 ? 'pressed' : 'easy');
+    if ((p.carried || 0) !== (p.rigSeen || 0)) { if (p.carried > (p.rigSeen || 0)) G.rigLostT = 3.5; p.rigSeen = p.carried; }
+    G.rigLostT = (G.rigLostT || 0) - dt;
+    if (G.rigLostT > 0) { sw.style.width = '100%'; sw.className = 'bad flash'; }
+    $('rigName').textContent = 'Rig: ' + (G.rigLostT > 0 ? 'a topmast has gone!' : k > 0.7 ? 'groaning, ease her!' : k > 0.35 ? 'straining' : p.pressure / rigBears(p) > 0.85 ? 'pressed' : 'easy');
     if (k > 0.45 && (G.creakT = (G.creakT || 0) - dt) <= 0) { sfx.creak(); G.creakT = 1.6 - k * 1.2; }
   }
   if (p.spec.oars) { $('oarName').textContent = 'Oarsmen: ' + (p.spent ? 'spent, they need their breath' : p.sprinting ? (p.stamina < 0.3 ? 'tiring fast' : 'spending their wind') : p.stamina < 1 ? 'getting their wind back' : 'fresh · hold Shift to sprint'); $('stam').style.width = p.stamina * 100 + '%'; }

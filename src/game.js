@@ -460,7 +460,7 @@ const prize = (e) => Math.round((e.spec.bounty * (1 + clamp(e.hullR, 0, 1))) / 1
 function resetPlayerForBattle() {
   const p = G.player;
   p.reload = {}; for (const k of p.sides) p.reload[k] = 0;
-  p.fire = 0; p.strain = 0; p.ammo = 'round'; p.sinking = 0; p.struck = false; p.out = null; p.boardView = null; p.input.turn = 0;
+  p.fire = 0; p.strain = 0; p.carried = 0; p.ammo = 'round'; p.sinking = 0; p.struck = false; p.out = null; p.boardView = null; p.input.turn = 0;
   p.anchored = false; p.aground = 0; p.offT = 0; p.weighT = 0; p.stamina = 1; p.oar = p.spec.oars ? 1 : 0; p.sprint = false; p.backOff = null; p.grapple = 0;
 }
 function beginScenario(sc) {

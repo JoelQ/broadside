@@ -70,11 +70,11 @@ export const ENVS = {
 
 // how gusts come: see Sea.gustAt
 export const GUST = {
-  rate: 0.055, // gusts born per second for each sailing ship in the fight, in a working breeze; goes as strength squared
+  rate: 0.14, // gusts born per second for each sailing ship in the fight, in a working breeze; goes as strength squared
   amp: 0.13, // how much a gust adds to a working breeze; goes as strength cubed, so a gale's squalls are four times a breeze's puffs
   speed: 20, // yd/s it runs down the wind
   lead: 6, // seconds of warning: it is born this far upwind of the ship it is meant for
-  spread: 70, // and up to this far to either side, so not every gust hits
+  spread: 35, // and up to this far to either side, so not every gust hits
   r: [50, 90], // its radius, yd
   rise: 2, fall: 3, // seconds to build and to die away
 };

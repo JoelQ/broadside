@@ -14,6 +14,11 @@ export class ShipView {
     this.group = this.model.group;
     this.roll = 0; this.sailTier = 0;
     this.figs = ship.spec.fixed ? null : new CrewFigures(ship, this.model);
+    // what goes when a topmast carries away (RIG in ship.js), in order: the highest yards first, yard and all, then the
+    // jib, then fore-and-aft canvas
+    const yards = this.model.sails.filter((m) => !m.userData.fa && !m.userData.jib && !m.userData.course).sort((a, b) => b.parent.position.y - a.parent.position.y);
+    this.carryOrder = [...yards, ...this.model.sails.filter((m) => m.userData.jib), ...this.model.sails.filter((m) => m.userData.fa)];
+    this.lost = 0;
   }
   sync(dt, world) {
     const s = this.ship;
@@ -54,7 +59,15 @@ export class ShipView {
     const gone = s.sailR <= 0.02;
     const lee = clamp(Math.sin(relWind) * 5, -1, 1), draw = 0.3 + 0.7 * fill;
     const lv = s.sailLevel, flog = shake * 0.3;
-    let lost = s.carried || 0; // topmasts carried away (RIG in ship.js): their sails are gone
+    if ((s.carried || 0) < this.lost) { // a new fight, her rig whole again
+      for (const m of this.carryOrder) { m.userData.lost = false; if (m.parent) m.parent.visible = true; }
+      this.lost = 0;
+    }
+    while (this.lost < Math.min(s.carried || 0, this.carryOrder.length)) { // a topmast has gone: its yard, spar and sail with it
+      const m = this.carryOrder[this.lost++]; m.userData.lost = true;
+      if (m.parent && this.model.yards.includes(m.parent)) m.parent.visible = false;
+      else if (m.parent && this.model.booms.includes(m.parent)) m.parent.visible = false;
+    }
     this.model.sails.forEach((m, i) => {
       const fl = 1 + flog * Math.sin(t * 23 + i * 1.7); // straining canvas flogs
       const u = m.userData;
@@ -63,7 +76,8 @@ export class ShipView {
       u.lee = (u.lee || 0) + (lee - (u.lee || 0)) * Math.min(1, dt * 2); // fore-and-aft canvas bellies to leeward
       if (u.jib) { m.scale.x = u.lee * draw * fl; m.visible = lv > 1 && !gone; }
       else if (u.fa) { m.scale.set(u.lee * draw * fl, u.furl, 1); m.visible = !gone; }
-      else { m.scale.set(1, u.furl, (0.25 + 0.75 * fill) * (0.12 + 0.88 * u.furl) * fl); m.visible = !(gone && i % 2 === 0); if (!u.course && lost > 0) { lost--; m.visible = false; } }
+      else { m.scale.set(1, u.furl, (0.25 + 0.75 * fill) * (0.12 + 0.88 * u.furl) * fl); m.visible = !(gone && i % 2 === 0); }
+      if (u.lost) m.visible = false;
       if (tier !== this.sailTier) m.material = this.model.mats[tier][u.emblem];
     });
     this.sailTier = tier;

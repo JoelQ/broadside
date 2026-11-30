@@ -42,7 +42,7 @@ export const OARS = {
   heavy: 0.8, // a hard wind cuts the stroke: by this much for each step of strength above a working breeze, down to half
 };
 // Pressure: the wind on her canvas, strength (gusts included) times the sail she has set. It drives her, and it strains
-// her rig: above what the rig bears, strain builds, faster the harder she is pressed (as the square), and when it is
+// her rig: above what the rig bears, strain builds, much faster the harder she is pressed, and when it is
 // full a topmast carries away. Below it, strain eases off. Lighter rigs bear less, and a shot-up rig less again.
 // It also heels her: the part of it that pushes sideways (most on a reach, least running before it), less the more
 // she weighs. Heel is what throws her guns off.
@@ -50,9 +50,10 @@ export const RIG = {
   bears: 1.05, // pressure a brig's rig bears without strain: full sail in a working breeze, just. A gust is too much
   massPow: 0.15, // bigger, heavier rigs bear a little more: times mass to this
   shot: 0.4, // a rig shot to rags bears this share less
-  build: 0.07, // strain gained per second for each unit of (pressure / bears)^2 above 1
+  build: 0.45, // strain gained per second at twice what the rig bears; goes as the fourth power of the excess, so steady
+  // pressure just over the limit creeps and a gust on top of it surges
   ease: 0.12, // strain lost per second when well under it (at least a quarter of this however close)
-  after: 0.25, // strain left after a topmast goes
+  after: 0, // strain left after a topmast goes
   heelSide: 0.4, // share of pressure that heels her running dead before the wind; all of it on the beam
   aim: [0.4, 0.85], // her guns' spread is 0.8 up to this much heel, then grows this much per unit of heel more
 };
@@ -266,7 +267,7 @@ export class Ship {
   strainRig(dt) {
     if (this.struck || this.sinking > 0) return;
     const x = this.pressure / rigBears(this);
-    this.strain = clamp(this.strain + dt * (x > 1 ? RIG.build * (x * x - 1) : -RIG.ease * Math.max(0.25, 1 - x * x)), 0, 1);
+    this.strain = clamp(this.strain + dt * (x > 1 ? RIG.build * (x - 1) ** 4 : -RIG.ease * Math.max(0.25, 1 - x * x)), 0, 1);
     if (this.strain >= 1) {
       const share = this.sailsMax / Math.max(1, (this.spec.masts || 1) * (this.spec.sailsPerMast || 2));
       this.sails = Math.max(0, this.sails - share); this.strain = RIG.after; this.carried++; this.carriedT = 1;
