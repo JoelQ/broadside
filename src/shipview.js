@@ -14,24 +14,18 @@ export class ShipView {
     this.group = this.model.group;
     this.roll = 0; this.sailTier = 0;
     this.figs = ship.spec.fixed ? null : new CrewFigures(ship, this.model);
-    // her masts' canvas, for when one goes over the side (Ship.dismast): sails grouped by the mast they hang on, the jib
-    // with the foremast, the mast with the most canvas going first
-    const zOf = (m) => (m.userData.jib ? 1e3 : m.parent && m.parent !== this.group ? m.parent.position.z : m.position.z);
-    const groups = [];
-    for (const m of ship.spec.fixed ? [] : this.model.sails) {
-      const z = zOf(m), g = groups.find((q) => Math.abs(q.z - z) < 3);
-      if (g) g.sails.push(m); else groups.push({ z, sails: [m] });
-    }
-    const jib = groups.find((q) => q.z === 1e3);
-    if (jib && groups.length > 1) { groups.splice(groups.indexOf(jib), 1); groups.reduce((a, b) => (b.z > a.z ? b : a)).sails.push(...jib.sails); }
-    this.mastOrder = groups.sort((a, b) => b.sails.length - a.sails.length || a.z - b.z).map((q) => q.sails);
+    // her masts, for when one goes over the side (Ship.dismast): the one with the most canvas first
+    const canvasOn = (g) => { let n = 0; g.traverse((o) => { if (this.model.sails.includes(o)) n++; }); return n; };
+    this.mastOrder = ship.spec.fixed ? [] : [...this.model.masts].sort((a, b) => canvasOn(b) - canvasOn(a));
     // the wreck of a mast alongside: a spar and its canvas in the water, until it is cut away
     if (!ship.spec.fixed) {
       const L = ship.spec.L, w = new THREE.Group();
-      const spar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, ship.mastH * 0.75, 6), new THREE.MeshLambertMaterial({ color: 0x5a4430 }));
-      spar.rotation.x = Math.PI / 2 - 0.12; spar.position.set(0, 0.2, -L * 0.05);
-      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(ship.spec.B * 1.3, ship.mastH * 0.45), new THREE.MeshLambertMaterial({ color: 0xd8d0bc, side: THREE.DoubleSide }));
-      cloth.rotation.set(-Math.PI / 2 + 0.25, 0, 0.3); cloth.position.set(1.5, 0.1, -L * 0.05);
+      const wood = new THREE.MeshLambertMaterial({ color: 0x5a4430 }), H = ship.mastH * 0.8;
+      const spar = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.36, H, 6), wood);
+      spar.rotation.x = Math.PI / 2 - 0.1; spar.position.set(0, 0.2, -L * 0.05);
+      for (const k of [0.15, -0.2]) { const y = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, ship.spec.B * 1.6, 5), wood); y.rotation.set(0.2, 0, Math.PI / 2 + 0.25); y.position.set(0.5, 0.1, -L * 0.05 + k * H); w.add(y); }
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(ship.spec.B * 1.5, H * 0.5), new THREE.MeshLambertMaterial({ color: 0xd8d0bc, side: THREE.DoubleSide }));
+      cloth.rotation.set(-Math.PI / 2 + 0.2, 0, 0.3); cloth.position.set(1.5, 0.05, -L * 0.05);
       w.add(spar, cloth); w.visible = false; this.group.add(w); this.wreck = w;
     }
     this.lost = 0;
@@ -75,17 +69,8 @@ export class ShipView {
     const gone = s.sailR <= 0.02;
     const lee = clamp(Math.sin(relWind) * 5, -1, 1), draw = 0.3 + 0.7 * fill;
     const lv = s.sailLevel, flog = shake * 0.3;
-    if ((s.carried || 0) < this.lost) { // a new fight, her rig whole again
-      for (const m of this.model.sails) { m.userData.lost = false; if (m.parent) m.parent.visible = true; }
-      this.lost = 0;
-    }
-    while (this.lost < Math.min(s.carried || 0, this.mastOrder.length)) { // a mast has gone: every yard, spar and sail on it
-      for (const m of this.mastOrder[this.lost]) {
-        m.userData.lost = true;
-        if (m.parent && (this.model.yards.includes(m.parent) || this.model.booms.includes(m.parent))) m.parent.visible = false;
-      }
-      this.lost++;
-    }
+    if ((s.carried || 0) < this.lost) { for (const g of this.mastOrder) g.visible = true; this.lost = 0; } // a new fight, her rig whole again
+    while (this.lost < Math.min(s.carried || 0, this.mastOrder.length)) this.mastOrder[this.lost++].visible = false; // a mast over the side, whole
     if (this.wreck) { this.wreck.visible = s.wreckT > 0; if (s.wreckT > 0) this.wreck.position.set((s.wreckSide || 1) * (s.spec.B * 0.5 + 3.5), -0.6 - this.roll, 0); }
     this.model.sails.forEach((m, i) => {
       const fl = 1 + flog * Math.sin(t * 23 + i * 1.7); // straining canvas flogs
@@ -96,7 +81,6 @@ export class ShipView {
       if (u.jib) { m.scale.x = u.lee * draw * fl; m.visible = lv > 1 && !gone; }
       else if (u.fa) { m.scale.set(u.lee * draw * fl, u.furl, 1); m.visible = !gone; }
       else { m.scale.set(1, u.furl, (0.25 + 0.75 * fill) * (0.12 + 0.88 * u.furl) * fl); m.visible = !(gone && i % 2 === 0); }
-      if (u.lost) m.visible = false;
       if (tier !== this.sailTier) m.material = this.model.mats[tier][u.emblem];
     });
     this.sailTier = tier;
