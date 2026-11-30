@@ -41,19 +41,22 @@ export const OARS = {
   sprintAim: 1.3, // and wilder at a sprint
   heavy: 0.8, // a hard wind cuts the stroke: by this much for each step of strength above a working breeze, down to half
 };
-// Pressure: the wind on her canvas, strength (gusts included) times the sail she has set. It drives her, and it strains
-// her rig: above what the rig bears, strain builds, much faster the harder she is pressed, and when it is
-// full a topmast carries away. Below it, strain eases off. Lighter rigs bear less, and a shot-up rig less again.
-// It also heels her: the part of it that pushes sideways (most on a reach, least running before it), less the more
-// she weighs. Heel is what throws her guns off.
+// Pressure: the wind on her canvas, strength (gusts included) times the sail she has set. It drives her, and it loads
+// her rig: her load is pressure over what the rig bears (lighter rigs bear less, a shot-up rig less again), so it
+// rises and falls with every gust. Her rig breaks at a load well above 1, its break line; every second spent over 1
+// fatigues it and brings that line down, and time under 1 lets it climb back. When her load touches the line a mast
+// goes over the side: catastrophe (see Ship.dismast).
+// Pressure also heels her: the part of it that pushes sideways (most on a reach, least running before it), less the
+// more she weighs. Heel is what throws her guns off.
 export const RIG = {
-  bears: 1.05, // pressure a brig's rig bears without strain: full sail in a working breeze, just. A gust is too much
+  bears: 1.05, // pressure a brig's rig bears without fatigue: full sail in a working breeze, just. A gust is too much
   massPow: 0.15, // bigger, heavier rigs bear a little more: times mass to this
   shot: 0.4, // a rig shot to rags bears this share less
-  build: 0.45, // strain gained per second at twice what the rig bears; goes as the fourth power of the excess, so steady
-  // pressure just over the limit creeps and a gust on top of it surges
-  ease: 0.12, // strain lost per second when well under it (at least a quarter of this however close)
-  after: 0, // strain left after a topmast goes
+  fresh: 2.1, // a sound rig breaks at this load: a hard squall on full sail in a hard blow, and nothing less
+  fatigue: 0.045, // the break line comes down this much per second for each unit of load over 1
+  mend: 0.05, // and climbs back this much per second for each unit of load under 1
+  wreck: 6, // seconds the wreck of a mast drags alongside before it is cut away: she slews to it and all but stops
+  wreckKill: 0.06, // share of her crew lost under the falling rig (and a few more)
   heelSide: 0.4, // share of pressure that heels her running dead before the wind; all of it on the beam
   aim: [0.4, 0.85], // her guns' spread is 0.8 up to this much heel, then grows this much per unit of heel more
 };
@@ -137,7 +140,7 @@ export class Ship {
     this.reload = {}; this.reloadMax = {};
     for (const k of this.sides) { this.reload[k] = 0; this.reloadMax[k] = 1; }
     this.side = isPlayer ? 0 : 1; this.ai = null; this.grapple = 0; this.out = null;
-    this.str = 1; this.pressure = 0; this.heel = 0; this.strain = 0; this.carried = 0; // see RIG
+    this.str = 1; this.pressure = 0; this.heel = 0; this.load = 0; this.line = RIG.fresh; this.carried = 0; this.wreckT = 0; // see RIG
     this.oar = spec.oars ? 1 : 0; this.sprint = false; this.stamina = 1; this.anchored = !!spec.anchored; this.aground = 0; this.offT = 0; this.weighT = 0;
     this.ammo = 'round';
     this.stock = { chain: 0, grape: 0, fire: 0, ...(spec.stock || {}) };
@@ -205,8 +208,10 @@ export class Ship {
       if (!frozen) for (const s of this.sides) if (this.reload[s] > 0) this.reload[s] = Math.max(0, this.reload[s] - dt * (this.fire > 0 ? 0.5 : 1));
     } else if (!frozen) {
       const held = this.anchored || this.aground > 0;
+      if (!sp.oars && this.sailLevel > this.sailCap) this.sailLevel = this.sailCap;
+      this.leeSign = Math.sign(Math.sin(wrap(world.wind.dir - this.heading))) || 1;
       this.feel(world);
-      const oars = this.oarSpeed(world), tgt = this.struck || held ? 0 : this.maxSpeedNow(world);
+      const oars = this.oarSpeed(world), tgt = this.struck || held ? 0 : this.maxSpeedNow(world) * (this.wreckT > 0 ? 0.15 : 1); // a wreck alongside is a sea anchor
       const m = this.mass, rowing = !!oars;
       this.speed += (tgt - this.speed) * Math.min(1, (dt * (held ? 2.2 : rowing && Math.abs(tgt) > Math.abs(this.speed) ? OARS.surge : tgt > this.speed ? HANDLING.gather : HANDLING.shed)) / m ** 0.8);
       this.rudder += clamp(this.input.turn - this.rudder, -dt * 2.2, dt * 2.2);
@@ -217,6 +222,7 @@ export class Ship {
       const rate = this.aground > 0 ? 0 : this.anchored ? (this.weighT > 0 ? 0 : (this.rudder * HANDLING.spring * (0.35 + 0.65 * this.crewR)) / this.mass ** 0.7) : this.rudder * sp.turn * Math.max(way, this.manned ? HANDLING.pivot : 0) * HANDLING.rudder;
       this.yaw += (rate - this.yaw) * Math.min(1, dt / (0.35 * m));
       this.heading = wrap(this.heading + this.yaw * dt);
+      if (this.wreckT > 0) { this.wreckT -= dt; if (!held) this.heading = wrap(this.heading + this.wreckSide * 0.28 * dt); } // she slews round to the wreck
       this.speed *= 1 - Math.abs(this.rudder) * HANDLING.drag * m * dt;
       if (this.aground > 0) this.aground = Math.max(0, this.aground - dt);
       this.offT -= dt;
@@ -262,17 +268,29 @@ export class Ship {
   }
   // how much her heel throws her guns off (1 for a brig under battle sails on a reach in a working breeze, about)
   get heelAim() { return 0.8 + RIG.aim[1] * Math.max(0, this.heel - RIG.aim[0]); }
-  // strain builds above what her rig bears and eases below it; full, a topmast carries away (one sail's share of her
-  // canvas, for the rest of the fight: nothing aloft to set it on). `carriedT` tells the game it happened, for the news
+  // how near her rig is to breaking, 0 (easy, at or under what it bears) to 1 (her load is at the break line)
+  get strain() { return this.load <= 1 ? 0 : clamp((this.load - 1) / Math.max(0.01, this.line - 1), 0, 1); }
+  // the highest sail she can still set: each mast lost takes the top setting, a one-masted ship's two (never below
+  // reefed: the people rig something on the stump)
+  get sailCap() { return Math.max(1, TOP - this.carried * ((this.spec.masts || 1) === 1 ? 2 : 1)); }
+  // load against the break line (RIG); `carriedT` tells the game a mast went, for the news
   strainRig(dt) {
     if (this.struck || this.sinking > 0) return;
-    const x = this.pressure / rigBears(this);
-    this.strain = clamp(this.strain + dt * (x > 1 ? RIG.build * (x - 1) ** 4 : -RIG.ease * Math.max(0.25, 1 - x * x)), 0, 1);
-    if (this.strain >= 1) {
-      const share = this.sailsMax / Math.max(1, (this.spec.masts || 1) * (this.spec.sailsPerMast || 2));
-      this.sails = Math.max(0, this.sails - share); this.strain = RIG.after; this.carried++; this.carriedT = 1;
-    }
+    this.load = this.pressure / rigBears(this);
+    this.line = clamp(this.line + dt * (this.load > 1 ? -RIG.fatigue * (this.load - 1) : RIG.mend * (1 - this.load)), 1, RIG.fresh);
+    if (this.load >= this.line) this.dismast();
   }
+  // a mast goes over the side: its share of her canvas with it, her top sail setting for good, men under the wreck,
+  // and the wreck itself dragging alongside to leeward until her people cut it away (`wreckT`, `wreckSide`)
+  dismast() {
+    const masts = Math.max(1, this.spec.masts || 1);
+    this.sails = Math.max(0, this.sails - this.sailsMax / masts);
+    this.carried++; this.carriedT = 1; this.line = RIG.fresh;
+    this.crew = Math.max(1, this.crew - Math.round(this.crew * RIG.wreckKill + 2));
+    this.wreckT = RIG.wreck; this.wreckSide = this.lee;
+    this.sailLevel = Math.min(this.sailLevel, this.sailCap);
+  }
+  get lee() { return this.leeSign || 1; } // which side is to leeward: 1 port (heading + PI/2), -1 starboard
   // how high she rides on the waves (and how low, sinking): shot meets her hull where it is
   float(world) {
     if (this.spec.fixed) { this.y = 0; return; }

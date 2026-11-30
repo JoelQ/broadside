@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WorldView } from './world.js';
 import { FX, Sfx } from './fx.js';
 import { ShipView } from './shipview.js';
-import { AMMO, AMMO_KEYS, CAL, SAILS, STROKES, TOP, noGoHalf, wrap, clamp, pointOfSail, rigBears } from './ship.js';
+import { AMMO, AMMO_KEYS, CAL, SAILS, STROKES, TOP, noGoHalf, wrap, clamp, pointOfSail } from './ship.js';
 import { ENEMIES, kitCost, SHOPS, REPAIR } from './data.js';
 import { HULLS } from './fleet.js';
 import { buildHarbor, rowboat, barrel, crate } from './harbor.js';
@@ -458,7 +458,7 @@ function updateHUD(dt) {
   if (++hudTick % 4) return;
   setBars('p', p);
   $('ePanel').style.visibility = e ? '' : 'hidden';
-  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 && !s.isFort ? 'Taking on water' : '', s.sailR < 0.3 && !s.isFort && !s.spec.oars ? 'Rigging in tatters' : '', s.strain > 0.5 && s !== p ? 'Straining her rig' : ''].filter(Boolean).join(' · ');
+  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 && !s.isFort ? 'Taking on water' : '', s.sailR < 0.3 && !s.isFort && !s.spec.oars ? 'Rigging in tatters' : '', s.wreckT > 0 ? 'Dismasted, wreck alongside' : s.carried ? `${s.carried} mast${s.carried > 1 ? 's' : ''} gone` : s.strain > 0.5 && s !== p ? 'Straining her rig' : ''].filter(Boolean).join(' · ');
   $('pStatus').textContent = st(p);
   const ob = G.sc.objective, obT = typeof ob === 'function' ? ob() : ob || '';
   if ($('objText').textContent !== obT) $('objText').textContent = obT;
@@ -486,17 +486,18 @@ function updateHUD(dt) {
   $('sailName').textContent = p.spec.oars ? (p.spent ? 'Oarsmen spent' : p.sprinting ? (p.oar > 0 ? 'Sprinting' : 'Sprinting astern') : STROKES[p.stroke + 1]) : SAILS[lv].name;
   // under sail: bars up to the sail set. Under oars: astern / hold / ahead, the stroke lit, doubled and gold at a sprint
   if (p.spec.oars) [...$('oarDial').children].forEach((el, i) => { const on = !p.spent && i === p.stroke + 1; el.classList.toggle('on', on); el.classList.toggle('sprint', on && p.sprinting); el.textContent = on && p.sprinting ? ['◀◀', '', '▶▶'][i] : ['◀', '■', '▶'][i]; });
-  else [...$('sailBars').children].forEach((el, i) => el.classList.toggle('on', i < lv));
+  else [...$('sailBars').children].forEach((el, i) => { el.classList.toggle('on', i < lv); el.classList.toggle('gone', i >= p.sailCap); }); // settings lost with a mast
   const pos = pointOfSail(off, p.spec.point), wn = world.windName();
   $('pos').textContent = p.aground > 0 ? 'Aground!' : pos === 'In irons' && world.wind.str > 0.3 && !p.spec.oars ? 'In irons!' : '';
   $('windName').textContent = wn === 'Breeze' ? '' : wn;
-  if (!p.spec.oars) { // the rig: how hard she is pressed (RIG in ship.js); it creaks as it nears carrying away
-    const k = p.strain, sw = $('strain');
-    sw.style.width = k * 100 + '%'; sw.className = k > 0.7 ? 'bad' : k > 0.35 ? 'warn' : '';
-    if ((p.carried || 0) !== (p.rigSeen || 0)) { if (p.carried > (p.rigSeen || 0)) G.rigLostT = 3.5; p.rigSeen = p.carried; }
+  if (!p.spec.oars) { // the rig (RIG in ship.js): her load now, spiking with gusts, against the break line that fatigue brings down
+    const FULL = 2.2, k = p.strain, sw = $('strain');
+    sw.style.width = Math.min(100, (p.load / FULL) * 100) + '%'; sw.className = k > 0.6 ? 'bad' : p.load > 1 ? 'warn' : '';
+    $('breakLine').style.left = Math.min(100, (p.line / FULL) * 100) + '%'; $('bearsLine').style.left = (1 / FULL) * 100 + '%';
+    if ((p.carried || 0) !== (p.rigSeen || 0)) { if (p.carried > (p.rigSeen || 0)) G.rigLostT = 4; p.rigSeen = p.carried; }
     G.rigLostT = (G.rigLostT || 0) - dt;
     if (G.rigLostT > 0) { sw.style.width = '100%'; sw.className = 'bad flash'; }
-    $('rigName').textContent = 'Rig: ' + (G.rigLostT > 0 ? 'a topmast has gone!' : k > 0.7 ? 'groaning, ease her!' : k > 0.35 ? 'straining' : p.pressure / rigBears(p) > 0.85 ? 'pressed' : 'easy');
+    $('rigName').textContent = 'Rig: ' + (G.rigLostT > 0 ? 'dismasted!' : p.wreckT > 0 ? 'cutting the wreck away' : k > 0.6 ? 'near breaking, ease her!' : p.load > 1 ? 'overloaded' : p.load > 0.85 ? 'pressed' : 'easy');
     if (k > 0.45 && (G.creakT = (G.creakT || 0) - dt) <= 0) { sfx.creak(); G.creakT = 1.6 - k * 1.2; }
   }
   if (p.spec.oars) { $('oarName').textContent = 'Oarsmen: ' + (p.spent ? 'spent, they need their breath' : p.sprinting ? (p.stamina < 0.3 ? 'tiring fast' : 'spending their wind') : p.stamina < 1 ? 'getting their wind back' : 'fresh · hold Shift to sprint'); $('stam').style.width = p.stamina * 100 + '%'; }

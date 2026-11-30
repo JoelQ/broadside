@@ -203,7 +203,9 @@ export function steerTo(me, x, z, world) {
 // a captain eases sail when he hears his rig groan, and sets it again once it has stopped: how many settings to take in
 function easeRig(ai, me) {
   if (me.spec.oars) return 0;
-  if (me.strain > 0.75) ai.reef = 2; else if (me.strain > 0.5) ai.reef = Math.max(ai.reef || 0, 1); else if (me.strain < 0.15) ai.reef = 0;
+  // headroom: how far a gust would have to lift her load to break her rig (RIG)
+  const room = me.line - me.load;
+  if (room < 0.3) ai.reef = 2; else if (room < 0.5) ai.reef = Math.max(ai.reef || 0, 1); else if (room > 0.8 && me.line > 1.8) ai.reef = 0;
   return ai.reef || 0;
 }
 

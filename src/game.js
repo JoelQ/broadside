@@ -1,5 +1,5 @@
 import { Sea } from './sea.js';
-import { Ship, AMMO, AMMO_KEYS, CAL, SAILS, TOP, HANDLING, OARS, noGoHalf, wrap, clamp, polar, pointOfSail } from './ship.js';
+import { Ship, AMMO, AMMO_KEYS, CAL, SAILS, TOP, HANDLING, OARS, RIG, noGoHalf, wrap, clamp, polar, pointOfSail } from './ship.js';
 import { PLAYER_SPEC, ENEMIES, KITS, KIT_OF, kitCost, SHOPS, REPAIR } from './data.js';
 import { updateAI, newAI } from './ai.js';
 import { Fort, FORT } from './fort.js';
@@ -234,6 +234,7 @@ function clearShot(a, b) {
 const aiApi = { fire: (s, side) => fire(s, side), clearShot: (a, b) => clearShot(a, b), shotSpeed: (s) => AMMO[s.ammo].speed, reach: (a, b) => reach(a, b), strength: (s) => strength(s), inArc: (a, side, b, k) => inArc(a, side, b, k) };
 function fire(ship, side) {
   if (!ship.bat[side] || ship.reload[side] > 0 || ship.sinking > 0 || ship.struck || (ship.isFort && !ship.guns)) return false;
+  if (ship.wreckT > 0 && side === (ship.wreckSide > 0 ? 'port' : 'stbd')) return false; // the wreck of a mast hangs over her guns on that side
   // while two ships are grappled nobody fires into the tangle, but the rest of the fight goes on
   const b = G.bd;
   if (G.state === 'boarding' ? ship === G.player || ship === b.foe || ship.target === G.player || ship.target === b.foe : G.state !== 'battle') return false;
@@ -460,7 +461,7 @@ const prize = (e) => Math.round((e.spec.bounty * (1 + clamp(e.hullR, 0, 1))) / 1
 function resetPlayerForBattle() {
   const p = G.player;
   p.reload = {}; for (const k of p.sides) p.reload[k] = 0;
-  p.fire = 0; p.strain = 0; p.carried = 0; p.ammo = 'round'; p.sinking = 0; p.struck = false; p.out = null; p.boardView = null; p.input.turn = 0;
+  p.fire = 0; p.load = 0; p.line = RIG.fresh; p.carried = 0; p.wreckT = 0; p.ammo = 'round'; p.sinking = 0; p.struck = false; p.out = null; p.boardView = null; p.input.turn = 0;
   p.anchored = false; p.aground = 0; p.offT = 0; p.weighT = 0; p.stamina = 1; p.oar = p.spec.oars ? 1 : 0; p.sprint = false; p.backOff = null; p.grapple = 0;
 }
 function beginScenario(sc) {
@@ -646,11 +647,11 @@ function battleUpdate(dt) {
   const alongside = e && e.side !== p.side && !e.sinking && e.out !== 'captured' && e.out !== 'blown' && sep(p, e) < BOARD_RANGE && relSpeed(p, e) < BOARD_SPEED && G.boardCd <= 0;
   G.canBoard = alongside && e.speed < grappleSpeed(p) && (e.active || G.sc.boardWrecks);
   if (p.sailLevel > 0 && p.speed < 2.5 && world.wind.str > 0.3 && !p.anchored && p.aground <= 0 && !p.oarSpeed(world) && Math.abs(wrap(p.heading - world.wind.dir)) > Math.PI - noGoHalf(p.spec) + 0.05) toastOnce('irons', 10, 'In irons — turn away from the wind’s eye!', 'bad', 3000);
-  if (p.strain > 0.7 && !p.spec.oars) toastOnce('strain', 12, 'The rig is groaning — ease her, or a topmast goes!', 'bad', 3000);
-  for (const s of G.ships) if (s.carriedT) { // a topmast carried away (Ship.strainRig)
+  if (p.strain > 0.7 && !p.spec.oars) toastOnce('strain', 12, 'The rig is groaning — ease her, or she loses a mast!', 'bad', 3000);
+  for (const s of G.ships) if (s.carriedT) { // a mast over the side (Ship.dismast)
     s.carriedT = 0;
-    if (s === p) { toast('Crack! A topmast has carried away', 'bad', 3500); G.shake = Math.max(G.shake, 0.8); }
-    else if (s.active) floater('Topmast gone!', s.side === p.side ? 'bad' : 'good', _v.set(s.pos.x, s.mastH * 0.9, s.pos.z).clone());
+    if (s === p) { toast(`Dismasted! The wreck drags alongside — ${SAILS[p.sailCap].name.toLowerCase()} is the most she can set now`, 'bad', 5000); G.shake = 1; }
+    else if (s.active) floater('Dismasted!', s.side === p.side ? 'bad' : 'good rake', _v.set(s.pos.x, s.mastH * 0.9, s.pos.z).clone());
     sfx.thud(camVol(s.pos));
   }
   if (world.wind.next != null && !G.windCalled && G.mode === 'campaign' && CAMP.has('pilot') && Math.abs(world.wind.next) > 0.25) { G.windCalled = true; toast(`Pilot: “Wind’s about to shift, ${world.wind.next > 0 ? 'veering' : 'backing'}.”`, '', 3500); }
@@ -1035,7 +1036,7 @@ function tap(k) {
   if (G.state !== 'battle') return;
   if (p.spec.oars && (k === 'w' || k === 'arrowup' || k === 's' || k === 'arrowdown')) setStroke(p, p.oar + (k === 'w' || k === 'arrowup' ? 1 : -1));
   else if (k === 'w' || k === 'arrowup' || k === 's' || k === 'arrowdown') {
-    const lv = clamp(p.sailLevel + (k === 'w' || k === 'arrowup' ? 1 : -1), 0, TOP);
+    const lv = clamp(p.sailLevel + (k === 'w' || k === 'arrowup' ? 1 : -1), 0, p.spec.oars ? TOP : p.sailCap);
     if (lv !== p.sailLevel) { p.sailLevel = lv; sfx.creak(); floater(SAILS[lv].name, '', _m.set(p.pos.x, p.mastH + 6, p.pos.z).clone()); }
   }
   else if (k === 'q') fire(p, 'port');
