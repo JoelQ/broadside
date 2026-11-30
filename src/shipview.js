@@ -30,6 +30,12 @@ export class ShipView {
     }
     this.lost = 0;
   }
+  // the falling mast hits the water: gone, and the wreck alongside takes its place
+  endFall() {
+    const f = this.falling; if (!f) return;
+    this.group.add(f.g); f.g.position.set(0, 0, 0); f.g.rotation.set(0, 0, 0); f.g.visible = false;
+    this.group.remove(f.piv); this.falling = null; this.splashed = true;
+  }
   sync(dt, world) {
     const s = this.ship;
     const g = this.group, L = s.spec.L, fx = s.fwdX, fz = s.fwdZ;
@@ -55,9 +61,10 @@ export class ShipView {
     this.roll += (roll - this.roll) * Math.min(1, dt * 3);
     g.position.set(s.pos.x, s.y, s.pos.z); // the sim works out how she rides (Ship.float)
     // a rig at the edge of what it bears shudders, more the nearer it is to carrying away
-    const shake = clamp((s.strain - 0.4) / 0.6, 0, 1), t = world.time + (s.spec.seedSign || 1) * 3.1;
-    const shud = shake * (Math.sin(t * 19) * 0.6 + Math.sin(t * 31) * 0.4);
-    g.rotation.set(pitch + shud * 0.006, s.heading, this.roll + shud * 0.014, 'YXZ');
+    const shake = clamp((s.strain - 0.3) / 0.7, 0, 1) ** 1.5, t = world.time + (s.spec.seedSign || 1) * 3.1;
+    const shud = shake * (Math.sin(t * 17) * 0.6 + Math.sin(t * 29) * 0.4);
+    g.rotation.set(pitch + shud * 0.012, s.heading, this.roll + shud * 0.03, 'YXZ');
+    for (const m of this.model.masts) if (m !== (this.falling && this.falling.g)) m.rotation.z = shud * 0.012; // the masts whip
 
     // rig: brace yards to the wind, furl by sail level, tatter by damage
     const brace = clamp(Math.sin(relWind) * 0.85, -0.8, 0.8) * (Math.cos(relWind) > -0.5 ? 1 : 0.5);
@@ -69,9 +76,19 @@ export class ShipView {
     const gone = s.sailR <= 0.02;
     const lee = clamp(Math.sin(relWind) * 5, -1, 1), draw = 0.3 + 0.7 * fill;
     const lv = s.sailLevel, flog = shake * 0.3;
-    if ((s.carried || 0) < this.lost) { for (const g of this.mastOrder) g.visible = true; this.lost = 0; } // a new fight, her rig whole again
-    while (this.lost < Math.min(s.carried || 0, this.mastOrder.length)) this.mastOrder[this.lost++].visible = false; // a mast over the side, whole
-    if (this.wreck) { this.wreck.visible = s.wreckT > 0; if (s.wreckT > 0) this.wreck.position.set((s.wreckSide || 1) * (s.spec.B * 0.5 + 3.5), -0.6 - this.roll, 0); }
+    if ((s.carried || 0) < this.lost) { this.endFall(); for (const g of this.mastOrder) g.visible = true; this.lost = 0; } // a new fight, her rig whole again
+    if (this.lost < Math.min(s.carried || 0, this.mastOrder.length)) { // a mast goes: it falls to leeward, pivoting where it is stepped
+      this.endFall();
+      const g = this.mastOrder[this.lost++], piv = new THREE.Object3D();
+      piv.position.fromArray(g.userData.step); this.group.add(piv); piv.attach(g);
+      this.falling = { g, piv, t: 0, side: s.wreckSide || 1 };
+    }
+    if (this.falling) {
+      const f = this.falling, u = Math.min(1, (f.t += dt) / 1.1);
+      f.piv.rotation.z = -f.side * 1.45 * u * u; f.piv.rotation.x = -0.15 * u * u; // slow to start, then all at once
+      if (u >= 1) this.endFall();
+    }
+    if (this.wreck) { this.wreck.visible = s.wreckT > 0 && !this.falling; if (s.wreckT > 0) this.wreck.position.set((s.wreckSide || 1) * (s.spec.B * 0.5 + 3.5), -0.6 - this.roll, 0); }
     this.model.sails.forEach((m, i) => {
       const fl = 1 + flog * Math.sin(t * 23 + i * 1.7); // straining canvas flogs
       const u = m.userData;

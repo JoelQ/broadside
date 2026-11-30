@@ -236,6 +236,7 @@ export function buildShipModel(spec) {
   mastZ.forEach((zf, mi) => {
     const z = zf * L, t = zf + 0.5, base = deckY(t), up = lift(t);
     const M = new Batch(), mg = new THREE.Group(); masts.push({ group: mg, lines: (lineTo = []) });
+    mg.userData.step = [0, base, z]; // where she is stepped: a falling mast pivots here
     const H = L * (mi === mainIdx ? 0.92 : spec.masts >= 3 && mi === spec.masts - 1 ? 0.7 : 0.8) * (spec.rigScale || 1), head = base + H;
     if (mi === mainIdx) mainTop = new THREE.Vector3(0, head, z);
     const em = mi === mainIdx ? 1 : 0;

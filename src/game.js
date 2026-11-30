@@ -650,9 +650,9 @@ function battleUpdate(dt) {
   if (p.strain > 0.7 && !p.spec.oars) toastOnce('strain', 12, 'The rig is groaning — ease her, or she loses a mast!', 'bad', 3000);
   for (const s of G.ships) if (s.carriedT) { // a mast over the side (Ship.dismast)
     s.carriedT = 0;
-    if (s === p) { toast(`Dismasted! The wreck drags alongside — ${SAILS[p.sailCap].name.toLowerCase()} is the most she can set now`, 'bad', 5000); G.shake = 1; }
-    else if (s.active) floater('Dismasted!', s.side === p.side ? 'bad' : 'good rake', _v.set(s.pos.x, s.mastH * 0.9, s.pos.z).clone());
-    sfx.thud(camVol(s.pos));
+    if (s === p) { toast(`Dismasted! The wreck drags alongside — ${SAILS[p.sailCap].name.toLowerCase()} is the most she can set now`, 'bad', 5000); G.shake = 1.6; G.slowT = 1.3; }
+    else if (s.active) { floater('Dismasted!', s.side === p.side ? 'bad' : 'good rake', _v.set(s.pos.x, s.mastH * 0.9, s.pos.z).clone()); if (s === G.enemy) G.slowT = 0.8; }
+    sfx.crack();
   }
   if (world.wind.next != null && !G.windCalled && G.mode === 'campaign' && CAMP.has('pilot') && Math.abs(world.wind.next) > 0.25) { G.windCalled = true; toast(`Pilot: “Wind’s about to shift, ${world.wind.next > 0 ? 'veering' : 'backing'}.”`, '', 3500); }
   if (world.wind.next == null) G.windCalled = false;

@@ -205,13 +205,14 @@ function shipFx(s, dt) {
     }
   }
   // a topmast carrying away: splinters at the masthead, and the wreck of it going over the side
-  if ((s.carried || 0) !== (s.carriedSeen || 0)) {
-    const more = (s.carried || 0) > (s.carriedSeen || 0); s.carriedSeen = s.carried || 0;
-    if (more) {
-      const lee = Math.sign(Math.sin(wrap(world.wind.dir - s.heading))) || 1;
-      fx.wood(s.toWorld(_l.set(0, s.mastH * 0.85, 0), _m).clone(), 24);
-      for (let k = 0; k < 3; k++) fx.splash(s.toWorld(_l.set(-lee * (sp.B * 0.6 + 2 + k * 2), 0, vrand(-0.25, 0.25) * sp.L), _m).clone(), 0.7);
-    }
+  if ((s.carried || 0) > (s.carriedSeen || 0)) fx.wood(s.toWorld(_l.set(0, sp.D + 3, 0), _m).clone(), 30); // the mast snaps at the deck
+  s.carriedSeen = s.carried || 0;
+  const sv = views.get(s);
+  if (sv && sv.splashed) { // and comes down in the sea alongside
+    sv.splashed = false;
+    const side = s.wreckSide || 1;
+    for (let k = 0; k < 5; k++) fx.splash(s.toWorld(_l.set(side * (sp.B * 0.5 + 3 + k * s.mastH * 0.15), 0, vrand(-0.2, 0.2) * sp.L), _m).clone(), 1.1);
+    if (s.isPlayer) G.shake = Math.max(G.shake, 1);
   }
   // pressed hard, her lee bow buries and throws spray
   if (v > 4 && s.heel > 0.8 && Math.random() < (s.heel - 0.8) * 0.5) {
@@ -492,13 +493,18 @@ function updateHUD(dt) {
   $('windName').textContent = wn === 'Breeze' ? '' : wn;
   if (!p.spec.oars) { // the rig (RIG in ship.js): her load now, spiking with gusts, against the break line that fatigue brings down
     const FULL = 2.2, k = p.strain, sw = $('strain');
-    sw.style.width = Math.min(100, (p.load / FULL) * 100) + '%'; sw.className = k > 0.6 ? 'bad' : p.load > 1 ? 'warn' : '';
+    G.loadShown = (G.loadShown ?? p.load) + (p.load - (G.loadShown ?? p.load)) * Math.min(1, dt * 5); // eased, so it swells and settles
+    sw.style.width = Math.min(100, (G.loadShown / FULL) * 100) + '%'; sw.className = k > 0.6 ? 'bad pulse' : p.load > 1 ? 'warn' : '';
+    // a gust reaching her: the wind rising in the rigging
+    const gust = world.gustAt ? world.gustAt(p.pos.x, p.pos.z) : 0;
+    if (gust > 0.06 && !G.inGust) { G.inGust = true; sfx.gust(gust * 2.5 * Math.max(0.6, p.load)); } else if (gust < 0.02) G.inGust = false;
     $('breakLine').style.left = Math.min(100, (p.line / FULL) * 100) + '%'; $('bearsLine').style.left = (1 / FULL) * 100 + '%';
     if ((p.carried || 0) !== (p.rigSeen || 0)) { if (p.carried > (p.rigSeen || 0)) G.rigLostT = 4; p.rigSeen = p.carried; }
     G.rigLostT = (G.rigLostT || 0) - dt;
     if (G.rigLostT > 0) { sw.style.width = '100%'; sw.className = 'bad flash'; }
-    $('rigName').textContent = 'Rig: ' + (G.rigLostT > 0 ? 'dismasted!' : p.wreckT > 0 ? 'cutting the wreck away' : k > 0.6 ? 'near breaking, ease her!' : p.load > 1 ? 'overloaded' : p.load > 0.85 ? 'pressed' : 'easy');
-    if (k > 0.45 && (G.creakT = (G.creakT || 0) - dt) <= 0) { sfx.creak(); G.creakT = 1.6 - k * 1.2; }
+    $('rigName').textContent = 'Rig: ' + (G.rigLostT > 0 ? 'dismasted!' : p.wreckT > 0 ? 'wreck alongside' : k > 0.6 ? 'breaking!' : p.load > 1 ? 'overloaded' : p.load > 0.85 ? 'pressed' : 'easy');
+    // tension: the creaks come faster and the timbers groan as she nears breaking
+    if (k > 0.25 && (G.creakT = (G.creakT || 0) - dt) <= 0) { sfx.creak(); if (k > 0.55) sfx.groan(k); G.creakT = 1.4 - k * 1.15; }
   }
   if (p.spec.oars) { $('oarName').textContent = 'Oarsmen: ' + (p.spent ? 'spent, they need their breath' : p.sprinting ? (p.stamina < 0.3 ? 'tiring fast' : 'spending their wind') : p.stamina < 1 ? 'getting their wind back' : 'fresh · hold Shift to sprint'); $('stam').style.width = p.stamina * 100 + '%'; }
   drawRadar(p, e);
@@ -544,6 +550,9 @@ function drawRadar(p, e) {
   const pt = (wx, wz) => { const dx = wx - p.pos.x, dz = wz - p.pos.z, s = Math.sin(p.heading), co = Math.cos(p.heading); return [-(dx * co - dz * s) * k, -(dx * s + dz * co) * k]; };
   const up = wrap(world.wind.dir + Math.PI - p.heading), sa = -Math.PI / 2 - up;
   if (!p.spec.oars) { x.fillStyle = 'rgba(220,80,60,.2)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, sa - noGoHalf(p.spec), sa + noGoHalf(p.spec)); x.fill(); } // the wind has no eye for a galley
+  x.fillStyle = 'rgba(0,8,16,.45)'; // gusts, dark patches running down the wind
+  for (const q of world.gusts || []) { const [gx, gy] = pt(q.x, q.z); x.globalAlpha = Math.min(1, 0.4 + q.amp) * q.k; x.beginPath(); x.arc(gx, gy, q.r * k * 0.8, 0, 7); x.fill(); }
+  x.globalAlpha = 1;
   x.fillStyle = 'rgba(143,224,207,.35)';
   for (const sh of world.shoals) { x.beginPath(); const P = sh.shape.pts; for (let i = 0; i < P.length; i += 2) { const [ix, iy] = pt(P[i][0], P[i][1]); if (i) x.lineTo(ix, iy); else x.moveTo(ix, iy); } x.closePath(); x.fill(); }
   x.fillStyle = '#8c8266';

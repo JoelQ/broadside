@@ -57,7 +57,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.74em;background:rgba(255
 
 #dial{left:10px;bottom:10px;padding:6px 10px 6px 6px;display:flex;gap:10px;align-items:center}
 #radar{width:176px;height:176px;display:block}
-#sailInfo{font-size:13px;line-height:1.45;min-width:128px}
+#sailInfo{font-size:13px;line-height:1.45;width:136px}
 #sailInfo .big{font:400 26px/1 var(--head);color:var(--brass)}
 #sailName{font:400 17px var(--head);letter-spacing:.5px}
 #sailBars{display:flex;align-items:flex-end;gap:4px;height:44px;margin:4px 0 2px} #sailBars i{width:20px;background:rgba(255,255,255,.14);border-radius:2px 2px 0 0;border:1px solid rgba(255,255,255,.2)}
@@ -183,7 +183,7 @@ body.touch #coach{bottom:auto;top:130px;font-size:14px}
 .pip .h{width:46px;height:4px;background:rgba(0,0,0,.5);margin:1px auto 0;border-radius:2px;overflow:hidden} .pip .h i{display:block;height:100%;background:#ff6a5a}
 .pip.friend{color:#a9d2ff} .pip.friend .h i{background:#7ab8ff} .pip.foe{color:#ffb4aa} .pip.out{color:#aaa;opacity:.7} .pip.out .h i{background:#888}
 #windName{font-size:12px;opacity:.85} #windName.bad{color:#ff9a8a;opacity:1}
-#rig{font-size:12px;margin-top:3px} #rig .t{position:relative;height:7px;background:linear-gradient(90deg,rgba(0,0,0,.5) 45.45%,rgba(170,80,40,.5) 45.45%);border-radius:3px;margin-top:2px} #rig .t u{position:absolute;top:-3px;width:2px;height:13px;margin-left:-1px;background:rgba(255,255,255,.35)} #rig .t #breakLine{width:3px;background:#ff5a4a;box-shadow:0 0 4px #ff5a4a;transition:left .3s} #sailBars i.gone{opacity:.12} #rig .t i{display:block;height:100%;background:#cfd8c8;border-radius:3px;transition:width .1s} #rig .t i.warn{background:#e0b050} #rig .t i.bad{background:#ff6a5a} #rig .t i.flash{animation:clockpulse .4s ease-in-out infinite}
+#rig{font-size:12px;margin-top:3px;white-space:nowrap} #rig .t{position:relative;height:7px;background:linear-gradient(90deg,rgba(0,0,0,.5) 45.45%,rgba(170,80,40,.5) 45.45%);border-radius:3px;margin-top:2px} #rig .t u{position:absolute;top:-3px;width:2px;height:13px;margin-left:-1px;background:rgba(255,255,255,.35)} #rig .t #breakLine{width:3px;background:#ff5a4a;box-shadow:0 0 4px #ff5a4a;transition:left .3s} #sailBars i.gone{opacity:.12} #rig .t i{display:block;height:100%;background:#cfd8c8;border-radius:3px} #rig .t i.pulse{animation:clockpulse .5s ease-in-out infinite} #rig .t i.warn{background:#e0b050} #rig .t i.bad{background:#ff6a5a} #rig .t i.flash{animation:clockpulse .4s ease-in-out infinite}
 #oars{font-size:12px;margin-top:3px;pointer-events:auto;cursor:pointer} #oars .t{height:5px;background:rgba(0,0,0,.5);border-radius:3px;overflow:hidden;margin-top:2px} #oars .t i{display:block;height:100%;background:#8fd0ff}
 #screen.dim{background:rgba(5,10,18,.8);overflow-y:auto;align-items:flex-start;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .story{max-width:660px;margin:auto;text-align:left;font-size:17px;line-height:1.45;text-shadow:0 1px 3px #000;padding:10px 4px}

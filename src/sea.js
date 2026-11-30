@@ -70,13 +70,13 @@ export const ENVS = {
 
 // how gusts come: see Sea.gustAt
 export const GUST = {
-  rate: 0.14, // gusts born per second for each sailing ship in the fight, in a working breeze; goes as strength squared
-  amp: 0.13, // how much a gust adds to a working breeze; goes as strength cubed, so a gale's squalls are four times a breeze's puffs
+  rate: 0.07, // gusts born per second for each sailing ship in the fight, in a working breeze; goes as strength squared
+  amp: 0.17, // how much a gust adds to a working breeze; goes as strength cubed, so a gale's squalls are four times a breeze's puffs
   speed: 20, // yd/s it runs down the wind
-  lead: 6, // seconds of warning: it is born this far upwind of the ship it is meant for
-  spread: 35, // and up to this far to either side, so not every gust hits
-  r: [50, 90], // its radius, yd
-  rise: 2, fall: 3, // seconds to build and to die away
+  lead: 7, // seconds of warning: it is born this far upwind of the ship it is meant for
+  spread: 30, // and up to this far to either side, so not every gust hits
+  r: [90, 140], // its radius, yd: big enough to swallow a ship, so she feels it build and die away
+  rise: 3, fall: 4, // seconds to build and to die away
 };
 
 const NONE = { env() {}, island() {}, islands() {}, coast() {}, clearIslands() {}, shoals() {} };
@@ -186,7 +186,7 @@ export class Sea {
     const w = this.wind, sx = Math.sin(w.dir), sz = Math.cos(w.dir);
     for (const q of this.gusts) {
       q.t += dt; q.x += sx * GUST.speed * dt; q.z += sz * GUST.speed * dt;
-      q.k = Math.min(1, q.t / GUST.rise, (q.life - q.t) / GUST.fall);
+      const k = Math.max(0, Math.min(1, q.t / GUST.rise, (q.life - q.t) / GUST.fall)); q.k = k * k * (3 - 2 * k); // eased in and out
     }
     this.gusts = this.gusts.filter((q) => q.t < q.life);
     if (!ships || w.base < 0.2) return;
