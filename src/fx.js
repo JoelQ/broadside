@@ -192,9 +192,10 @@ export class Sfx {
     const c = this.ctx; if (!c || v <= 0.02) return;
     const t = c.currentTime, src = c.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
     const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.Q.value = 0.8;
-    fl.frequency.setValueAtTime(260, t); fl.frequency.exponentialRampToValueAtTime(900 + 500 * v, t + 2.2); fl.frequency.exponentialRampToValueAtTime(300, t + 5.5);
-    const g = c.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.32 * Math.min(1.4, v), t + 2.2); g.gain.exponentialRampToValueAtTime(0.001, t + 5.5);
-    src.connect(fl); fl.connect(g); g.connect(this.master); src.start(t, Math.random()); src.stop(t + 5.6);
+    // shaped like the front itself (GUST.shape in sea.js): hits in under half a second, holds, eases off
+    fl.frequency.setValueAtTime(300, t); fl.frequency.exponentialRampToValueAtTime(1000 + 600 * v, t + 0.4); fl.frequency.setValueAtTime(1000 + 600 * v, t + 1.4); fl.frequency.exponentialRampToValueAtTime(320, t + 3.2);
+    const g = c.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.4 * Math.min(1.4, v), t + 0.4); g.gain.setValueAtTime(0.4 * Math.min(1.4, v), t + 1.4); g.gain.exponentialRampToValueAtTime(0.001, t + 3.2);
+    src.connect(fl); fl.connect(g); g.connect(this.master); src.start(t, Math.random()); src.stop(t + 3.3);
   }
   // the rig under too much: a deep groan of timber
   groan(k = 1) { this.tone(0.9, 'sawtooth', 52 + Math.random() * 10, 38, 0.08 * k); this.tone(0.6, 'triangle', 110, 70, 0.05 * k, 0.1); }

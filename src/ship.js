@@ -53,7 +53,7 @@ export const RIG = {
   massPow: 0.15, // bigger, heavier rigs bear a little more: times mass to this
   shot: 0.4, // a rig shot to rags bears this share less
   fresh: 2.1, // a sound rig breaks at this load: a hard squall on full sail in a hard blow, and nothing less
-  fatigue: 0.045, // the break line comes down this much per second for each unit of load over 1
+  fatigue: 0.03, // the break line comes down this much per second for each unit of load over 1
   mend: 0.05, // and climbs back this much per second for each unit of load under 1
   wreck: 6, // seconds the wreck of a mast drags alongside before it is cut away: she slews to it and all but stops
   wreckKill: 0.06, // share of her crew lost under the falling rig (and a few more)

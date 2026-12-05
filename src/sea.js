@@ -68,16 +68,23 @@ export const ENVS = {
 };
 
 
-// how gusts come: see Sea.gustAt
+// how gusts come: see Sea.gustAt. A gust is a front: a band of harder wind lying across the wind and sweeping down
+// it, far faster than any ship sails, so every ship it crosses feels the same short, sharp blow in turn.
 export const GUST = {
-  rate: 0.07, // gusts born per second for each sailing ship in the fight, in a working breeze; goes as strength squared
-  amp: 0.17, // how much a gust adds to a working breeze; goes as strength cubed, so a gale's squalls are four times a breeze's puffs
-  speed: 20, // yd/s it runs down the wind
-  lead: 7, // seconds of warning: it is born this far upwind of the ship it is meant for
-  spread: 30, // and up to this far to either side, so not every gust hits
-  r: [90, 140], // its radius, yd: big enough to swallow a ship, so she feels it build and die away
-  rise: 3, fall: 4, // seconds to build and to die away
+  every: [6, 10], // seconds between fronts in a working breeze; the harder it blows the more often (as strength^1.5)
+  amp: 0.07, // a front adds this share to the wind's strength in a working breeze, times strength squared: a hard
+  // blow's squalls are a quarter again on top of it, a breeze's puffs a few percent
+  speed: 60, // yd/s it runs down the wind
+  lead: 2.5, // seconds of warning the ship furthest upwind gets: it is born this far upwind of her
+  shape: [0.4, 1, 1.6], // at any one place: seconds to hit (sharp), to hold, and to ease off
 };
+// how strong a front is at a place it reached `tau` seconds ago, 0 to 1
+export function gustShape(tau) {
+  const [hit, hold, ease] = GUST.shape, sm = (k) => k * k * (3 - 2 * k);
+  if (tau <= 0 || tau >= hit + hold + ease) return 0;
+  return tau < hit ? sm(tau / hit) : tau < hit + hold ? 1 : 1 - sm((tau - hit - hold) / ease);
+}
+export const gustLen = () => GUST.speed * (GUST.shape[0] + GUST.shape[1] + GUST.shape[2]); // how deep a front is, yd
 
 const NONE = { env() {}, island() {}, islands() {}, coast() {}, clearIslands() {}, shoals() {} };
 
@@ -137,7 +144,7 @@ export class Sea {
     }
     return y;
   }
-  clearIslands() { this.islands = []; this.coasts = []; this.moles = []; this.pieces = []; this.pieceGrid = new Map(); this.view.clearIslands(); this.setShoals([]); this.currentAt = null; this.gusts = []; this.setWind(undefined, 1, true); this.wind.steady = false; this.wind.next = null; }
+  clearIslands() { this.islands = []; this.coasts = []; this.moles = []; this.pieces = []; this.pieceGrid = new Map(); this.view.clearIslands(); this.setShoals([]); this.currentAt = null; this.gusts = []; this.gustT = 0.5; this.setWind(undefined, 1, true); this.wind.steady = false; this.wind.next = null; }
   // wind strength: 0 is a dead calm, 1 a working breeze, 1.6 a gale
   setWind(dir, str, now) {
     const w = this.wind;
@@ -169,34 +176,28 @@ export class Sea {
     for (const o of list) this.islands.push({ x: o.x, z: o.z, r: o.r * 0.8, h: o.h });
     this.view.islands(list);
   }
-  // Gusts: patches of stronger wind that run down the wind over the water. The harder it blows the more often they
-  // come and the harder they hit: a breeze has small puffs, a gale hard squalls. Each is born upwind of a ship in the
-  // fight, so it is seen coming (dark water, drawn by world.js) a few seconds before it arrives.
+  // Gusts: fronts of harder wind sweeping down the wind (GUST). `d` is how far down the wind the front's leading edge
+  // has come, measured from the middle of the chart. The harder it blows the more often they come and the harder they
+  // hit. Each is born a little upwind of the ship furthest upwind, so it is seen coming (dark water, drawn by world.js).
   gustAt(x, z) {
+    if (!this.gusts.length) return 0;
+    const a = x * Math.sin(this.wind.dir) + z * Math.cos(this.wind.dir);
     let g = 0;
-    for (const q of this.gusts) {
-      const d2 = ((x - q.x) ** 2 + (z - q.z) ** 2) / (q.r * q.r);
-      if (d2 < 1) g += q.amp * q.k * (1 - d2) ** 2;
-    }
+    for (const q of this.gusts) g += q.amp * gustShape((q.d - a) / GUST.speed);
     return g;
   }
-  // the wind's strength where a ship is: the wind, and any gust passing over her
-  strAt(x, z) { return Math.max(0, this.wind.str + (this.gusts.length ? this.gustAt(x, z) : 0)); }
+  // the wind's strength where a ship is: the wind, and any front passing over her
+  strAt(x, z) { return Math.max(0, this.wind.str * (1 + this.gustAt(x, z))); }
   stirGusts(dt, ships) {
     const w = this.wind, sx = Math.sin(w.dir), sz = Math.cos(w.dir);
-    for (const q of this.gusts) {
-      q.t += dt; q.x += sx * GUST.speed * dt; q.z += sz * GUST.speed * dt;
-      const k = Math.max(0, Math.min(1, q.t / GUST.rise, (q.life - q.t) / GUST.fall)); q.k = k * k * (3 - 2 * k); // eased in and out
-    }
-    this.gusts = this.gusts.filter((q) => q.t < q.life);
-    if (!ships || w.base < 0.2) return;
-    const rate = GUST.rate * w.base ** 2;
-    for (const s of ships) {
-      if (s.spec.fixed || s.spec.oars || !s.active || rng() >= rate * dt) continue;
-      const up = GUST.lead * GUST.speed, side = (rng() - 0.5) * 2 * GUST.spread, r = GUST.r[0] + rng() * (GUST.r[1] - GUST.r[0]);
-      const amp = GUST.amp * w.base ** 3 * (0.7 + rng() * 0.6);
-      this.gusts.push({ x: s.pos.x - sx * up + sz * side, z: s.pos.z - sz * up - sx * side, r, amp, t: 0, k: 0, life: (2 * up + 2 * r) / GUST.speed });
-    }
+    for (const q of this.gusts) q.d += GUST.speed * dt;
+    const along = ships ? ships.filter((s) => s.active && !s.spec.fixed).map((s) => s.pos.x * sx + s.pos.z * sz) : [];
+    const last = along.length ? Math.max(...along) : 0;
+    this.gusts = this.gusts.filter((q) => q.d - gustLen() < last + 200);
+    if (!ships || w.base < 0.2 || !along.length) { this.gustT = 0.5; if (!ships) this.gusts = []; return; } // between fights: none in the air
+    if ((this.gustT = (this.gustT ?? 0.5) - dt) > 0) return;
+    this.gustT = (GUST.every[0] + rng() * (GUST.every[1] - GUST.every[0])) / w.base ** 1.5;
+    this.gusts.push({ d: Math.min(...along) - GUST.lead * GUST.speed, amp: GUST.amp * w.base ** 2 * (0.8 + rng() * 0.4) });
   }
   update(dt, ships) {
     this.time += dt;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WorldView } from './world.js';
+import { gustShape, gustLen } from './sea.js';
 import { FX, Sfx } from './fx.js';
 import { ShipView } from './shipview.js';
 import { AMMO, AMMO_KEYS, CAL, SAILS, STROKES, TOP, noGoHalf, wrap, clamp, pointOfSail } from './ship.js';
@@ -100,7 +101,17 @@ const noGo = decal(new THREE.RingGeometry(21, 33, 24, 1, -0.6, 1.2), 0xff4a3a, 0
 const arrowShape = new THREE.Shape([[9, 0], [-1, 6.5], [-1, 2.4], [-11, 2.4], [-11, -2.4], [-1, -2.4], [-1, -6.5]].map(([x, y]) => new THREE.Vector2(x, y)));
 const windArrow = decal(new THREE.ShapeGeometry(arrowShape), 0xbfe6ff, 0.75);
 const arrowHold = new THREE.Group(); arrowHold.add(windArrow); windArrow.position.x = 46;
-windRing.add(noGo, arrowHold);
+// and astern of you, the load on your rig (RIG in ship.js): an arc that fills round the stern as the load rises, a
+// rust stretch where it is overloaded, and a red tick for the break line, so you watch it where you watch your ship
+const RIG_A = [Math.PI / 2 - 1.2, 2.4], RIG_R = [36, 40], RIG_FULL = 2.2;
+const rigArc = (a, b, r0 = RIG_R[0], r1 = RIG_R[1]) => new THREE.RingGeometry(r0, r1, Math.max(2, Math.ceil(b * 20)), 1, RIG_A[0] + RIG_A[1] * a, RIG_A[1] * Math.max(0.002, b - a)).rotateX(-Math.PI / 2);
+const rigRing = new THREE.Group();
+const rigTrack = decal(new THREE.RingGeometry(RIG_R[0], RIG_R[1], 48, 1, RIG_A[0], RIG_A[1] / RIG_FULL), 0x000000, 0.3);
+const rigOver = decal(new THREE.RingGeometry(RIG_R[0], RIG_R[1], 48, 1, RIG_A[0] + RIG_A[1] / RIG_FULL, RIG_A[1] * (1 - 1 / RIG_FULL)), 0xa04a22, 0.35);
+const rigFill = decal(new THREE.RingGeometry(RIG_R[0] + 0.6, RIG_R[1] - 0.6, 2, 1, 0, 0.01), 0xe8e2d0, 0.8);
+const rigTick = decal(new THREE.RingGeometry(RIG_R[0] - 2.5, RIG_R[1] + 2.5, 2, 1, -0.025, 0.05), 0xff4a3a, 0.95);
+rigRing.add(rigTrack, rigOver, rigFill, rigTick); rigFill.userData.k = -1;
+windRing.add(noGo, arrowHold, rigRing);
 windRing.visible = false; scene.add(windRing);
 // Around her: the ring you must be inside to board. White far off, amber when inside but passing too fast, green when ready.
 const boardRing = decal(new THREE.RingGeometry(BOARD_RANGE - 1.6, BOARD_RANGE, 72), 0xffffff, 0.3);
@@ -222,27 +233,30 @@ function shipFx(s, dt) {
   if (s.sinking > 0 && s.sinking < 7) fx.splash(_m.set(s.pos.x + vrand(-6, 6), 0.3, s.pos.z + vrand(-8, 8)), 0.4);
 }
 
-// ---------- gusts: dark water running down the wind (sea.js gustAt) ----------
+// ---------- gusts: dark bands of harder wind sweeping down the wind (sea.js gustAt) ----------
+// texture along the band's depth: v = 1 at its leading edge, which is sharp, fading out behind as the gust eases off
 const gustTex = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.55, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  const c = document.createElement('canvas'); c.width = 4; c.height = 128;
+  const x = c.getContext('2d');
+  for (let i = 0; i < 128; i++) { const tau = (1 - i / 127) * 3; x.fillStyle = `rgba(255,255,255,${gustShape(tau).toFixed(3)})`; x.fillRect(0, i, 4, 1); }
   return new THREE.CanvasTexture(c);
 })();
 const gustMeshes = [];
 function gusts() {
   const list = G.state === 'battle' || G.state === 'boarding' || G.state === 'ending' ? world.gusts : [];
+  const len = gustLen(), sx = Math.sin(world.wind.dir), sz = Math.cos(world.wind.dir), p = G.player;
   while (gustMeshes.length < list.length) {
-    const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x06121e, map: gustTex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1, 1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x041019, map: gustTex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
     m.renderOrder = 2; scene.add(m); gustMeshes.push(m);
   }
   gustMeshes.forEach((m, i) => {
     const q = list[i];
     m.visible = !!q;
     if (!q) return;
-    m.position.set(q.x, world.height(q.x, q.z) + 1.2, q.z); m.scale.set(q.r * 1.15, 1, q.r * 0.85); m.rotation.y = world.wind.dir;
-    m.material.opacity = Math.min(0.5, 0.25 + q.amp * 0.6) * q.k;
+    // centred across the wind on your ship, its leading edge at q.d down the wind
+    const lat = p.pos.x * sz - p.pos.z * sx, mid = q.d - len / 2;
+    m.position.set(sx * mid + sz * lat, 1.2, sz * mid - sx * lat); m.scale.set(1, 1, len); m.rotation.y = world.wind.dir;
+    m.material.opacity = Math.min(0.6, 0.15 + q.amp * 1.6);
   });
 }
 
@@ -418,6 +432,18 @@ function updateHUD(dt) {
     arrowHold.scale.setScalar(0.45 + 0.55 * Math.min(1.4, world.wind.str));
     const stalled = Math.abs(wrap(p.heading - world.wind.dir)) > Math.PI - noGoHalf(p.spec);
     noGo.visible = !p.spec.oars; // the wind has no eye for a galley
+    rigRing.visible = !p.spec.oars;
+    if (!p.spec.oars) {
+      rigRing.rotation.y = p.heading;
+      const k = Math.min(1, (G.loadShown ?? p.load) / RIG_FULL), lost = G.rigLostT > 0;
+      if (Math.abs(k - rigFill.userData.k) > 0.004) { rigFill.geometry.dispose(); rigFill.geometry = rigArc(0, k, RIG_R[0] + 0.6, RIG_R[1] - 0.6); rigFill.userData.k = k; }
+      rigTick.rotation.y = RIG_A[0] + RIG_A[1] * Math.min(1, p.line / RIG_FULL);
+      const st = p.strain, hot = st > 0.6;
+      rigFill.material.color.setHex(lost || hot ? 0xff5a4a : p.load > 1 ? 0xe0b050 : 0xe8e2d0);
+      rigFill.material.opacity = lost ? 0.5 + 0.4 * Math.sin(G.t * 14) : hot ? 0.7 + 0.25 * Math.sin(G.t * 10) : p.load > 0.85 ? 0.85 : 0.45;
+      rigTrack.material.opacity = rigOver.material.opacity = p.load > 0.85 || lost ? 0.38 : 0.18;
+      rigTick.material.opacity = p.load > 0.85 || lost ? 0.95 : 0.4;
+    }
     noGo.material.opacity = stalled ? 0.5 + 0.2 * Math.sin(G.t * 9) : 0.3;
   }
   const boardable = e && e.side !== p.side && !e.sinking && (e.active || G.sc.boardWrecks) && e.out !== 'captured';
@@ -493,11 +519,11 @@ function updateHUD(dt) {
   $('windName').textContent = wn === 'Breeze' ? '' : wn;
   if (!p.spec.oars) { // the rig (RIG in ship.js): her load now, spiking with gusts, against the break line that fatigue brings down
     const FULL = 2.2, k = p.strain, sw = $('strain');
-    G.loadShown = (G.loadShown ?? p.load) + (p.load - (G.loadShown ?? p.load)) * Math.min(1, dt * 5); // eased, so it swells and settles
+    G.loadShown = (G.loadShown ?? p.load) + (p.load - (G.loadShown ?? p.load)) * Math.min(1, dt * 14); // eased a touch, so it does not flicker
     sw.style.width = Math.min(100, (G.loadShown / FULL) * 100) + '%'; sw.className = k > 0.6 ? 'bad pulse' : p.load > 1 ? 'warn' : '';
     // a gust reaching her: the wind rising in the rigging
     const gust = world.gustAt ? world.gustAt(p.pos.x, p.pos.z) : 0;
-    if (gust > 0.06 && !G.inGust) { G.inGust = true; sfx.gust(gust * 2.5 * Math.max(0.6, p.load)); } else if (gust < 0.02) G.inGust = false;
+    if (gust > 0.02 && !G.inGust) { G.inGust = true; sfx.gust(Math.min(1.4, gust * 5 * Math.max(0.6, p.load))); } else if (gust < 0.005) G.inGust = false;
     $('breakLine').style.left = Math.min(100, (p.line / FULL) * 100) + '%'; $('bearsLine').style.left = (1 / FULL) * 100 + '%';
     if ((p.carried || 0) !== (p.rigSeen || 0)) { if (p.carried > (p.rigSeen || 0)) G.rigLostT = 4; p.rigSeen = p.carried; }
     G.rigLostT = (G.rigLostT || 0) - dt;
@@ -550,9 +576,15 @@ function drawRadar(p, e) {
   const pt = (wx, wz) => { const dx = wx - p.pos.x, dz = wz - p.pos.z, s = Math.sin(p.heading), co = Math.cos(p.heading); return [-(dx * co - dz * s) * k, -(dx * s + dz * co) * k]; };
   const up = wrap(world.wind.dir + Math.PI - p.heading), sa = -Math.PI / 2 - up;
   if (!p.spec.oars) { x.fillStyle = 'rgba(220,80,60,.2)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, sa - noGoHalf(p.spec), sa + noGoHalf(p.spec)); x.fill(); } // the wind has no eye for a galley
-  x.fillStyle = 'rgba(0,8,16,.45)'; // gusts, dark patches running down the wind
-  for (const q of world.gusts || []) { const [gx, gy] = pt(q.x, q.z); x.globalAlpha = Math.min(1, 0.4 + q.amp) * q.k; x.beginPath(); x.arc(gx, gy, q.r * k * 0.8, 0, 7); x.fill(); }
-  x.globalAlpha = 1;
+  { // gusts: dark bands sweeping down the wind, leading edge drawn hard
+    const sx = Math.sin(world.wind.dir), sz = Math.cos(world.wind.dir), lat = p.pos.x * sz - p.pos.z * sx, len = gustLen();
+    for (const q of world.gusts || []) {
+      const ends = (a) => [pt(sx * a + sz * (lat - 700), sz * a - sx * (lat - 700)), pt(sx * a + sz * (lat + 700), sz * a - sx * (lat + 700))];
+      const [f0, f1] = ends(q.d), [b0, b1] = ends(q.d - len);
+      x.fillStyle = `rgba(0,8,16,${Math.min(0.6, 0.2 + q.amp * 1.5)})`; x.beginPath(); x.moveTo(...f0); x.lineTo(...f1); x.lineTo(...b1); x.lineTo(...b0); x.fill();
+      x.strokeStyle = 'rgba(190,225,255,.55)'; x.lineWidth = 2; x.beginPath(); x.moveTo(...f0); x.lineTo(...f1); x.stroke();
+    }
+  }
   x.fillStyle = 'rgba(143,224,207,.35)';
   for (const sh of world.shoals) { x.beginPath(); const P = sh.shape.pts; for (let i = 0; i < P.length; i += 2) { const [ix, iy] = pt(P[i][0], P[i][1]); if (i) x.lineTo(ix, iy); else x.moveTo(ix, iy); } x.closePath(); x.fill(); }
   x.fillStyle = '#8c8266';
