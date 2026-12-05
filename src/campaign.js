@@ -106,7 +106,7 @@ export const CAMP = {
     def.title = run.legs[run.i].title;
     run.snap = CAMP.snapshot(); run.crew0 = G.player.crew;
     // each pirate captain has one line a few seconds in, said with their face
-    const lines = CAMP.foeFaces(def).flatMap((f) => STORY.taunts[f] || []);
+    const lines = def.taunts || CAMP.foeFaces(def).flatMap((f) => STORY.taunts[f] || []); // a fight can give its captains lines of its own
     def.events = [...(def.events || []), ...lines.map((l, k) => ({ t: 4 + k * 3.5, fn: (S) => S.say(l, '') }))];
     E.startScenario(def, run.c);
   },

@@ -188,6 +188,7 @@
   // A route is a list of steps, done in order:
   //   { go: [x, z] | 'zone:name', r }                 sail there (firing at whatever bears on the way)
   //   { kill: id | 'all', move, ammo, board, anchor }  fight that ship until she is out
+  //   { lurk: id, near, sail, t }                      hold course and fire under easy sail until she is within near yd (or t s)
   // move: duel | kite | hug | shadow | close | bow | windward (oared: row upwind of her, then keep the range).  anchor: true drops an anchor on a spring once in range.
   // keepOff: true (or a distance) bears away from a stronger boarder inside 75 yd. windward: true beats up to a station
   // upwind of her before fighting, whenever she holds the weather gauge.
@@ -214,6 +215,9 @@
           const z = typeof step.go === 'string' ? (G.sc.zones || []).find((q) => q.name === step.go.slice(5)) : { x: step.go[0], z: step.go[1] };
           if (!z) { if (step.wait) break; done(); continue; }
           if (Math.hypot(me.pos.x - z.x, me.pos.z - z.z) < (step.r || 45)) { done(); continue; }
+        } else if (step.lurk) {
+          const t = S.by[step.lurk];
+          if (!t || t.out || G.api.reach(me, t) < (step.near || 80) || (step.t && st.t >= step.t)) { done(); continue; }
         } else if (step.kill) {
           const t = step.kill === 'all' ? foes.find((o) => !o.spec.fixed) || foes[0] : S.by[step.kill];
           if (!t || t.out) { done(); continue; }
@@ -225,6 +229,10 @@
       if (step.go && typeof step.go === 'string' && !(G.sc.zones || []).some((q) => q.name === step.go.slice(5))) step = { kill: 'all', move: 'duel', ammo: 'round', board: 'never' }; // waiting for the zone: fight on
       st.swap -= dt;
       if (me.spec.oars && step.oar != null) { me.sprint = step.oar === 2; me.oar = Math.min(step.oar, 1); }
+      if (step.lurk) { // hold your course and your fire, under easy sail, until she comes to you
+        me.input.turn = 0; me.sailLevel = step.sail ?? 2;
+        return;
+      }
       if (step.go) {
         const z = typeof step.go === 'string' ? (G.sc.zones || []).find((q) => q.name === step.go.slice(5)) : { x: step.go[0], z: step.go[1] };
         if (me.anchored && me.weighT <= 0) me.weighT = 0.1;

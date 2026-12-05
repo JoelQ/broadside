@@ -91,7 +91,7 @@ export function check(sc) {
     const l = onLand(s, s.B * 0.5);
     if (l) say('error', `${label(s)} starts on land ${where(s)}`, s);
     const sh = shoalFor(s, s.D);
-    if (sh) say('error', `${label(s)} starts aground: draws ${s.D}, bank is ${sh.depth} deep ${where(s)}`, s);
+    if (sh && !s.o.wreck) say('error', `${label(s)} starts aground: draws ${s.D}, bank is ${sh.depth} deep ${where(s)}`, s);
     if (dist(s, p) < s.L * 0.5 + 25) say('warn', `${label(s)} starts on top of the player`, s);
   }
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {

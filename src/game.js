@@ -39,6 +39,7 @@ const BOARD = {
   fireReady: 0.75, // a crew fighting a fire fights at this
   pace: 0.028, paceRise: 0.0035, // how fast the deck fight kills, and how fast that climbs so no fight drags
   rush: 1.15, // the side that boards fights this much harder for the first seconds
+  ambush: 1.8, ambushT: 10, // boarders who came over for a trader and meet a man-of-war's crew: you fight this much harder, for this long
   breaks: 0.3, // a crew gives up the deck when it is down to this share of the men it brought
 };
 let BOARD_RANGE = 33; // set from the two ships' beams whenever the target changes
@@ -291,6 +292,10 @@ function launch(p) {
   if (ship.isPlayer) G.stats.shots++;
 }
 function hullHit(b, ship) {
+  if (G.sc.grudge && b.owner && ship.ai && b.owner.side !== ship.side && ship.ai.prefer !== b.owner) { // she turns on whoever last hurt her (three-sided fights)
+    ship.ai.prefer = b.owner; ship.ai.pick = 0;
+    if (!G.fast && b.owner.isPlayer) floater('She turns on you', 'bad rake', _v.set(ship.pos.x, ship.mastH, ship.pos.z).clone());
+  }
   const A = AMMO[b.ammo], hv = Math.hypot(b.vel.x, b.vel.z) || 1;
   const d = (b.vel.x * ship.fwdX + b.vel.z * ship.fwdZ) / hv;
   let m = b.dmg, rake = 0;
@@ -474,7 +479,7 @@ const drawZones = () => V.zones(G.sc.zones || []); // the rings on the water a l
 function startScenario(def, c) {
   G.mode = 'campaign';
   world.clearIslands();
-  const S = { by: {}, flag: {}, t: 0, p: G.player,
+  const S = { by: {}, flag: {}, t: 0, p: G.player, get fired() { return G.fired; }, // fired: you have fired a gun this fight
     inZone: (n) => { const z = (sc.zones || []).find((q) => q.name === n); return !!z && Math.hypot(G.player.pos.x - z.x, G.player.pos.z - z.z) < z.r; },
     say: (t, cls = 'big') => toast(t, cls, Math.max(4500, t.length * 55)),
     wind: (dir, str) => world.setWind(dir, str),
@@ -484,6 +489,8 @@ function startScenario(def, c) {
     add: (d) => { const s = spawn(d); if (G.state === 'battle' && s.side !== G.player.side && !G.fast) floater('Sail ho!', 'rake', _v.set(s.pos.x, s.mastH, s.pos.z).clone()); return s; },
     wake: (id, msg) => { const s = S.by[id]; if (!s || !s.ai || !s.ai.idle) return; s.ai.idle = false; s.keepSail = false; if (s.anchored) s.weighT = 3; if (msg && !G.fast) toast(msg, 'bad', 3500); },
     escape: (s) => shipOut(s, 'escaped'),
+    boardYou: (s, ambush) => { if (G.state !== 'battle' || s.out) return; startBoarding('enemy', s); if (ambush) { G.bd.ambush = true; toast('They came for a trader. Up from below, and at them!', 'big', 4000); } }, // she grapples you
+    take: (s, msg) => { if (s.out) return; if (msg && !G.fast) toast(msg, 'big', 4000); shipOut(s, 'captured'); }, // she strikes to you without a fight
     flee: (s, to) => { if (!s || s.out || !s.ai || s.ai.flee) return; s.ai.flee = true; s.ai.goTo = to; s.ai.hold = false; s.ai.idle = false; s.anchored = false; if (!G.fast) floater('Running!', 'good rake', _v.set(s.pos.x, s.mastH, s.pos.z).clone()); },
   };
   const spawn = (d) => {
@@ -714,14 +721,14 @@ function boardingUpdate(dt) {
   // a fireship's people light the train when they are boarded: take her quickly or get clear
   if (e.spec.fuse && !e.out && b.t > e.spec.fuse) {
     p.boardView = e.boardView = null; G.bd = null;
-    G.state = 'battle'; G.focus = 'player'; G.boardCd = 4; V.mode('battle');
+    G.state = 'battle'; G.focus = 'player'; G.canBoard = false; G.boardCd = 4; V.mode('battle');
     shipOut(e, 'blown'); retarget(true);
     return;
   }
   if (b.t < 2.4) return; // a beat as the grapples bite before blades meet
   // each side cuts the other down in proportion to its own strength, so the bigger crew pulls
   // ahead faster and faster; the pace climbs so no fight drags
-  const rush = b.t < 6 ? (b.by === 'player' ? BOARD.rush : 1 / BOARD.rush) : 1, pace = BOARD.pace + BOARD.paceRise * b.t;
+  const rush = b.ambush && b.t < BOARD.ambushT ? BOARD.ambush : b.t < 6 ? (b.by === 'player' ? BOARD.rush : 1 / BOARD.rush) : 1, pace = BOARD.pace + BOARD.paceRise * b.t;
   const sp = strength(p) * rush, se = strength(e) / rush;
   p.crew = Math.max(0, p.crew - pace * se * dt); e.crew = Math.max(0, e.crew - pace * sp * dt);
   if (e.spec.ai && e.spec.ai.boarder && e.stock.grape > 0 && b.eCd <= 0) { e.stock.grape--; b.eCd = 7; swivel(p, e, 6); }
@@ -739,7 +746,7 @@ function boardingUpdate(dt) {
     if (r) return endBattle(r);
     // the fight is not over: back to your own deck and on
     p.boardView = e.boardView = null; G.bd = null;
-    G.state = 'battle'; G.focus = 'player'; G.boardCd = 4; p.speed = 3; p.sailLevel = 2;
+    G.state = 'battle'; G.focus = 'player'; G.canBoard = false; G.boardCd = 4; p.speed = 3; p.sailLevel = 2;
     V.mode('battle'); retarget(true);
     return;
   }
@@ -768,7 +775,7 @@ function cutGrapples() {
   const e = b.foe;
   p.crew = Math.max(3, p.crew * 0.9);
   p.boardView = e.boardView = null; G.bd = null;
-  G.state = 'battle'; G.focus = 'player'; G.boardCd = 9; p.speed = 5; e.speed = 1; p.sailLevel = TOP; e.sailLevel = 2;
+  G.state = 'battle'; G.focus = 'player'; G.canBoard = false; G.boardCd = 9; p.speed = 5; e.speed = 1; p.sailLevel = TOP; e.sailLevel = 2;
   p.reload.port = Math.max(p.reload.port, 2); p.reload.stbd = Math.max(p.reload.stbd, 2);
   V.mode('battle');
   toast('Grapples cut — make sail!', '');

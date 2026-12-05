@@ -114,6 +114,173 @@ const theCove = {
 
 // ---------- 2. Independent command: a pool of pirate fights ----------
 const POOL = {
+  // The brothers' galliots have taken a grain ship of yours in light airs. Polydeukes tows her for the pirates'
+  // haven at the chart's edge, with a prize crew aboard; Kastor turns back to keep you off. If Polydeukes casts
+  // off to fight, the prize crew make what sail they can. Stop the grain ship reaching the haven.
+  tow: {
+    title: 'The tow',
+    build: (c) => {
+      const haven = [770, 560], L = 50; // the towline
+      return {
+        env: 'noon', wind: { dir: 0.15, str: 0.45 }, seedIslands: [913, 3],
+        player: { x: 40, z: -280, h: 0.5, speed: 4 },
+        zones: [{ name: 'haven', x: haven[0], z: haven[1], r: 80, color: 0xff6a5a }],
+        ships: [
+          { id: 'b', spec: pirate('galliot', 'Polydeukes', 'poor'), side: 1, x: 140, z: 170, h: 1.25, o: { goTo: haven, speed: 3 } },
+          { id: 'prize', spec: pirate('merchantman', c.names.grain || 'Santa Barbara', 'poor'), side: 1, x: 140 - Math.sin(1.25) * L, z: 170 - Math.cos(1.25) * L, h: 1.25, o: { crew: 0.18, sails: 0.5, speed: 3, sail: 0 } },
+          { id: 'a', spec: pirate('galliot', 'Kastor', 'poor'), side: 1, x: 40, z: 130, h: PI + 0.3 },
+        ],
+        faces: ['kastor', 'polydeukes'],
+        taunts: ['Kastor: “Keep rowing, brother. I will see to this one.”'],
+        focus: 'prize',
+        objective: () => { const S = c.S; if (!S) return ''; return S.flag.cast ? 'Polydeukes has cast off the tow, and the prize crew are making sail for the haven: stop the grain ship' : 'Polydeukes is towing your grain ship for the pirates’ haven: stop her getting there. Take her back, or finish the brothers'; },
+        tip: 'In light airs a galliot rows rings round you, but a ship under tow goes at the pace of the boat towing her. Grape thins the men at the oars.',
+        clock: (S) => { const z = S.by.prize; if (z.out) return null; return { frac: Math.min(1, (Math.hypot(z.pos.x - haven[0], z.pos.z - haven[1]) - 80) / 640), label: S.flag.cast ? 'Grain ship sailing for the haven' : 'Grain ship under tow' }; },
+        events: [{ t: 6, fn: (S) => S.say('Manolis: “Polydeukes has her in tow. A galliot can row all day, but not with a grain ship on the end of a line.”', '') }],
+        check: (S) => {
+          const a = S.by.a, b = S.by.b, z = S.by.prize;
+          if (z.out) return z.out === 'escaped' ? 'failed' : 'won';
+          if (!S.flag.cast) {
+            const near = Math.hypot(S.p.pos.x - z.pos.x, S.p.pos.z - z.pos.z) < 230 || Math.hypot(S.p.pos.x - b.pos.x, S.p.pos.z - b.pos.z) < 200;
+            if (b.out || near || b.hull < b.hullMax * 0.85) {
+              S.flag.cast = true; z.ai.goTo = haven; z.keepSail = true;
+              if (!b.out) { b.ai.goTo = null; b.keepSail = false; S.say('Polydeukes casts off the tow and turns on you. The prize crew are making sail.', 'bad'); }
+            } else { // under tow: the prize follows the line, and the galliot goes no faster than she can drag her
+              b.speed = Math.min(b.speed, 2.6); b.sprint = false;
+              const hx = Math.sin(b.heading), hz = Math.cos(b.heading), tx = b.pos.x - hx * L, tz = b.pos.z - hz * L;
+              z.heading = Math.atan2(b.pos.x - z.pos.x, b.pos.z - z.pos.z); z.pos.x = tx; z.pos.z = tz; z.speed = 0; z.sailLevel = 0;
+            }
+          }
+          if (Math.hypot(z.pos.x - haven[0], z.pos.z - haven[1]) < 80) { S.escape(z); return 'failed'; }
+          if (a.out && b.out && !S.flag.struck) { S.flag.struck = true; S.take(z, `The brothers are beaten: the prize crew in the ${z.name} strike to you`); }
+          return null;
+        },
+        failText: 'The grain ship is in under the pirates’ guns',
+      };
+    },
+  },
+  // Kara Osman and Lazaros have both come for a grain ship on a reef, and are fighting each other for her. Three
+  // sides: each pirate fights whoever is nearest, and turns on whoever last hurt her (sc.grudge). Whoever wins goes
+  // to the wreck, strips her and runs. Finish both.
+  feud: {
+    title: 'The feud',
+    build: (c) => {
+      const wreck = [10, 210], exit = [-880, 380];
+      return {
+        env: 'golden', wind: { dir: PI / 2 + 0.3, str: 1 }, seedIslands: [8086, 2], grudge: true,
+        shoals: [{ outline: ribbon([[-20, 190, 14], [10, 210, 24], [40, 226, 12]]), depth: 1.4 }], // the reef she struck
+        player: { x: 60, z: -430, h: -0.1, speed: 7 },
+        zones: [{ name: 'wreck', x: wreck[0], z: wreck[1], r: 60 }],
+        ships: [
+          { id: 'w', spec: shipSpec('merchantman', c.own, c.names.grain || 'Santa Barbara', 'poor'), side: 0, x: wreck[0], z: wreck[1], h: 2.2, o: { hull: 0.35, crew: 0.1, anchored: true, noAI: true, wreck: true } },
+          { id: 'k', spec: pirate('brig', 'Karabulut', 'line', { captain: 'Kara Osman' }), side: 1, x: -170, z: 250, h: 0.2 },
+          { id: 'l', spec: pirate('merchantman', 'Chira', 'line', { captain: 'Lazaros' }), side: 2, x: 170, z: 170, h: PI + 0.3 },
+        ],
+        taunts: ['Kara Osman: “Stay out of this, or join him.”', 'Lazaros: “She is mine, Osman. Whoever that is, she is mine too.”'],
+        faces: ['thorne'], // Lazaros sails on his own account, and is not on side 1
+        objective: () => { const S = c.S; if (!S) return ''; return S.flag.strip ? `${S.flag.strip.name} is stripping the wreck: stop her before she has it all and runs` : 'Two pirates are fighting over a grain ship on the reef. Finish them both. Whoever wins will strip her and run'; },
+        tip: 'Each of them fights whoever is nearest, and turns on whoever last hurt her. Let them wear each other down, but not for too long.',
+        clock: (S) => (S.flag.strip && !S.flag.fled ? { at: S.flag.stripT, label: 'Wreck stripped' } : null),
+        check: (S) => {
+          const w = S.by.w, k = S.by.k, l = S.by.l;
+          if (!w.out) { w.out = 'struck'; w.struck = true; w.aground = 1e9; }
+          if (k.out === 'escaped' || l.out === 'escaped') return 'failed';
+          const up = [k, l].filter((s) => !s.out);
+          if (!up.length) return 'won';
+          if (up.length === 1) {
+            const s = up[0], dP = Math.hypot(S.p.pos.x - s.pos.x, S.p.pos.z - s.pos.z), atW = Math.hypot(s.pos.x - wreck[0], s.pos.z - wreck[1]) < 60;
+            if (!S.flag.won1) { S.flag.won1 = true; S.say(`${s.name} has the better of it, and goes for the wreck`, 'bad'); }
+            if (S.flag.fled) { /* running with the grain */ } else if (dP < 260 || s.hull < (S.flag.h ?? s.hull)) { s.ai.goTo = null; s.keepSail = false; S.flag.strip = null; } // you are on her: she fights
+            else if (!S.flag.strip) { s.ai.goTo = wreck; s.keepSail = true; if (atW) { S.flag.strip = s; S.flag.stripT = S.t + 30; S.say(`${s.name} is alongside the wreck, swaying up the grain`, 'bad'); } }
+            else if (atW) { s.speed = Math.min(s.speed, 0.5); s.sailLevel = 0; }
+            S.flag.h = s.hull;
+            if (S.flag.strip && !S.flag.fled && S.t >= S.flag.stripT) { S.flag.fled = true; S.say(`${s.name} has the grain, and is running for it`, 'bad'); }
+            if (S.flag.fled) { s.ai.goTo = exit; s.keepSail = true; if (Math.hypot(s.pos.x - exit[0], s.pos.z - exit[1]) < 80 || dP > 800) { S.escape(s); return 'failed'; } }
+          }
+          return null;
+        },
+        failText: 'She is away with the grain',
+      };
+    },
+  },
+  // False colours turned round: you pass for a laden trader, and Murad comes to take you whole, with a galliot
+  // running ahead of him. They will not fire on a prize they mean to keep. You are found out if you fire, if you
+  // crowd on sail, or if either of them comes near enough to see what you are. The ship you sail is the disguise.
+  bait: {
+    title: 'The bait',
+    build: (c) => {
+      const look = (S) => ({ merchantman: 0, flagship: 0.25, brig: 0.45, galley: 0.9, galliot: 0.9 }[S.p.spec.hullId] ?? 0.7); // how little your ship looks like a trader
+      return {
+        env: 'golden', wind: { dir: PI / 2 + 0.2, str: 0.9 }, seedIslands: [8086, 3],
+        player: { x: -140, z: -440, h: PI / 2, speed: 4 },
+        ships: [
+          { id: 'a', spec: pirate('flagship', 'Ejderha', 'poor', { captain: 'Murad' }), side: 1, x: -200, z: 260, h: PI, o: { crew: 0.55 } }, // half his people are away in prizes
+          { id: 'g', spec: pirate('galliot', 'Yavru', 'poor'), side: 1, x: -380, z: 80, h: PI - 0.4 },
+        ],
+        taunts: ['Murad: “Heave to, friend. We only want the cargo.”'],
+        focus: 'a',
+        objective: () => { const S = c.S; if (!S) return ''; return S.flag.known ? 'They know you. Finish the Ejderha' : 'They take you for a laden trader, and are coming to take you whole. Choose your moment: finish the Ejderha'; },
+        tip: 'Show no guns and no haste: a trader does not crowd on sail. Fire, or let them come close enough to see your decks, and the game is up. Your first broadside is free.',
+        events: [{ t: 5, fn: (S) => { const susp = look(S); S.say(susp < 0.2 ? 'Manolis: “Gunports shut, and the guns run in. From out there we are a grain ship.”' : susp < 0.5 ? 'Manolis: “Gunports shut. She will pass for a trader at a distance, not close to.”' : 'Manolis: “No trader ever looked like this. They will know us long before they are alongside.”', ''); } }],
+        check: (S) => {
+          const a = S.by.a, g = S.by.g, p = S.p, susp = look(S);
+          if (!S.flag.known) {
+            const dA = Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z), dG = g.out ? 1e9 : Math.hypot(g.pos.x - p.pos.x, g.pos.z - p.pos.z);
+            const why = S.fired ? 'You have shown your guns' : p.speed > 6.5 ? 'No laden trader makes that speed'
+              : dG < 40 + 220 * susp ? 'The galliot has seen what you are' : dA < 25 + 150 * susp ? 'The Ejderha has seen what you are' : '';
+            if (!why && dA < 34 && p.speed < 5) { S.flag.known = true; g.ai.goTo = null; g.keepSail = false; a.ai.goTo = null; a.keepSail = false; S.boardYou(a, true); return null; } // alongside, grapples over: she boards what she thinks is a trader
+            if (why) {
+              S.flag.known = true; S.say(`${why}: they know you`, 'bad');
+              for (const s of [a, g]) if (!s.out) { s.ai.goTo = null; s.keepSail = false; }
+            } else { // Murad comes to take you; his galliot runs ahead and lies off your quarter, watching
+              a.ai.goTo = [p.pos.x, p.pos.z]; a.keepSail = true;
+              if (!g.out) { const k = Math.min(1, 110 / (dG || 1)); g.ai.goTo = [p.pos.x + (g.pos.x - p.pos.x) * k, p.pos.z + (g.pos.z - p.pos.z) * k]; g.keepSail = true; if (dG < 130) { g.speed = Math.min(g.speed, Math.max(2, p.speed)); g.sprint = false; } }
+            }
+          }
+          return a.out ? 'won' : null;
+        },
+      };
+    },
+  },
+  // Kızıl Ayşe runs north up a lee shore for open water round the northern headland, and the wind is rising. She
+  // draws little and cuts inside, over the bank off the headland; a deeper ship must go round the reef's end.
+  // Full sail tears in a gale, and every broadside you turn to fire costs ground. If she rounds the head, she is gone.
+  chase: {
+    title: 'The chase',
+    // Kızıl Ayşe is caught close in under a lee shore, and the wind is rising onto it. Her xebec points higher than
+    // any square-rigger: she claws off to windward for the open sea, where nothing of yours can follow her. Catch her
+    // before she is clear. To windward a broadside never bears without bearing away, and every one costs ground.
+    build: (c) => {
+      const out = [-430, 300];
+      return {
+        env: 'storm', wind: { dir: PI / 2, str: 1, steady: true }, ...PLACES.leeShore(),
+        player: { x: 60, z: -330, h: 0.2, speed: 8 },
+        zones: [{ name: 'open', x: out[0], z: out[1], r: 90, color: 0xff6a5a }],
+        ships: [{ id: 'a', spec: pirate('xebec', 'Kasırga', 'line', { captain: 'Kızıl Ayşe' }), side: 1, x: 250, z: 60, h: -1.2, o: { goTo: out, speed: 6 } }],
+        taunts: ['Kızıl Ayşe: “Let them follow us out. They will be on the rocks by dark.”'],
+        objective: () => { const S = c.S; if (!S) return ''; return S.flag.fight ? 'She has turned to fight. Finish the Kasırga' : 'The Kasırga is clawing off the lee shore for the open sea: catch her before she is clear'; },
+        tip: 'She points higher into the wind than a square rig can. A galley’s oars do not care where the wind is. The wind is rising onto the shore: full sail will tear before long.',
+        clock: (S) => { const a = S.by.a; if (a.out) return null; return { frac: Math.min(1, (Math.hypot(a.pos.x - out[0], a.pos.z - out[1]) - 90) / 640), label: 'Kasırga clawing off to windward' }; },
+        events: [
+          { t: 5, fn: (S) => S.say(c.has('pilot') ? 'Pilot: “Glass is falling. It will blow harder before it blows less, and all of it onto that shore.”' : 'The glass is falling. It will blow harder, and all of it onto the shore.', '') },
+          { t: 70, fn: (S) => S.wind(PI / 2, 1.35) },
+          { t: 130, fn: (S) => { S.wind(PI / 2, 1.6); S.say('It is blowing a full gale now', ''); } },
+        ],
+        check: (S) => {
+          const a = S.by.a, p = S.p;
+          if (a.out) return a.out === 'escaped' ? 'failed' : 'won';
+          const dP = Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z);
+          // close enough to grapple, she turns and fights: she has men enough to board most ships. Clear of you again, she claws on
+          if (!S.flag.fight && (dP < 70 || a.hullR < 0.45)) { S.flag.fight = true; a.ai.goTo = null; a.keepSail = false; S.say('Kızıl Ayşe turns on you', 'bad'); }
+          else if (S.flag.fight && dP > 220 && a.hullR >= 0.45) S.flag.fight = false;
+          if (!S.flag.fight) { a.ai.goTo = out; a.keepSail = true; }
+          if (Math.hypot(a.pos.x - out[0], a.pos.z - out[1]) < 90) { S.escape(a); return 'failed'; }
+          return null;
+        },
+        failText: 'The Kasırga has clawed off into the open sea and is gone',
+      };
+    },
+  },
   brothers: {
     title: 'The brothers',
     build: (c) => ({
@@ -199,10 +366,12 @@ const POOL = {
     }),
   },
 };
+// the fights the cruise draws from. The others stay in POOL for the playtest menu, to compare against, until they are cut.
+const CRUISE = ['tow', 'feud', 'chase', 'bait', 'islets'];
 const independent = {
   title: 'Independent command',
   legs(c) {
-    const keys = Object.keys(POOL), pick = [];
+    const keys = [...CRUISE], pick = [];
     while (pick.length < 3) { const k = keys.splice((c.rnd() * keys.length) | 0, 1)[0]; pick.push(POOL[k]); }
     return pick;
   },
