@@ -218,7 +218,9 @@ export function buildShipModel(spec) {
   const rig = spec.rig || 'square', thick = L / 30;
   const mastZ = { 1: [0.1], 2: [0.24, -0.17], 3: [0.3, 0.0, -0.3], 4: [0.35, 0.12, -0.13, -0.36] }[spec.masts];
   const mainIdx = spec.masts >= 3 ? 1 : 0;
-  const line = (a, b) => lines.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+  let lineTo = lines; // each mast keeps its own rigging, so it can go over the side whole
+  const line = (a, b) => lineTo.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+  const masts = []; // per mast: { group, lines }: its spars, yards, sails, booms and rigging
   const spars = (parts) => { const b = new Batch(); for (const [p, q, r, r1] of parts) b.bar(p, q, r, SPAR, 6, r1 ?? r); return b.mesh(); };
   // shrouds: a fan of ropes from the masthead down to the ship's side, laced across with ratlines
   const shrouds = (head, feet) => {
@@ -233,6 +235,8 @@ export function buildShipModel(spec) {
   let mainTop = null;
   mastZ.forEach((zf, mi) => {
     const z = zf * L, t = zf + 0.5, base = deckY(t), up = lift(t);
+    const M = new Batch(), mg = new THREE.Group(); masts.push({ group: mg, lines: (lineTo = []) });
+    mg.userData.step = [0, base, z]; // where she is stepped: a falling mast pivots here
     const H = L * (mi === mainIdx ? 0.92 : spec.masts >= 3 && mi === spec.masts - 1 ? 0.7 : 0.8) * (spec.rigScale || 1), head = base + H;
     if (mi === mainIdx) mainTop = new THREE.Vector3(0, head, z);
     const em = mi === mainIdx ? 1 : 0;
@@ -245,16 +249,16 @@ export function buildShipModel(spec) {
     const hounds = n ? his[0] + 0.5 * thick : base + H * 0.84; // where the shrouds come in
     // mast: a stout lower mast, a top to spread the upper shrouds, and a lighter topmast above
     if (n) {
-      S.bar([0, base - 0.5, z], [0, hounds + 0.9 * thick, z], 0.38 * thick, WOOD, 8, 0.3 * thick);
-      S.bar([0, hounds - 0.4 * thick, z], [0, head, z], 0.27 * thick, SPAR, 6, 0.14 * thick);
-      S.box(2.1 * thick, 0.14 * thick, 1.7 * thick, CAP, 0, hounds, z);
-      S.box(0.8 * thick, 0.3 * thick, 0.8 * thick, CAP, 0, hounds + 0.9 * thick, z);
-      for (let s = 1; s < n - 1; s++) for (const dz of [-0.3, 0.3]) S.box(1.3 * thick, 0.1 * thick, 0.12 * thick, CAP, 0, his[s] + 0.4 * thick, z + dz * thick);
+      M.bar([0, base - 0.5, z], [0, hounds + 0.9 * thick, z], 0.38 * thick, WOOD, 8, 0.3 * thick);
+      M.bar([0, hounds - 0.4 * thick, z], [0, head, z], 0.27 * thick, SPAR, 6, 0.14 * thick);
+      M.box(2.1 * thick, 0.14 * thick, 1.7 * thick, CAP, 0, hounds, z);
+      M.box(0.8 * thick, 0.3 * thick, 0.8 * thick, CAP, 0, hounds + 0.9 * thick, z);
+      for (let s = 1; s < n - 1; s++) for (const dz of [-0.3, 0.3]) M.box(1.3 * thick, 0.1 * thick, 0.12 * thick, CAP, 0, his[s] + 0.4 * thick, z + dz * thick);
     } else {
-      S.bar([0, base - 0.5, z], [0, head, z], 0.38 * thick, WOOD, 8, 0.2 * thick);
-      S.box(1.2 * thick, 0.1 * thick, 0.14 * thick, CAP, 0, hounds, z);
+      M.bar([0, base - 0.5, z], [0, head, z], 0.38 * thick, WOOD, 8, 0.2 * thick);
+      M.box(1.2 * thick, 0.1 * thick, 0.14 * thick, CAP, 0, hounds, z);
     }
-    S.cyl(0.2 * thick, 0.2 * thick, 0.14 * thick, CAP, 0, head + 0.07 * thick, z, 6);
+    M.cyl(0.2 * thick, 0.2 * thick, 0.14 * thick, CAP, 0, head + 0.07 * thick, z, 6);
     S.cyl(0.46 * thick, 0.46 * thick, 0.5, CAP, 0, base + up + 0.25, z, 8); // mast partners at the deck
     tops.push([0, hounds, z, n ? his[n - 1] : head - 0.3]);
 
@@ -274,7 +278,7 @@ export function buildShipModel(spec) {
         boom.add(spars([[[0, (lowY + hiY) / 2, yl * 0.1], [0, lowY - 0.3, yl * 0.8], 0.19, 0.1], [[0, (lowY + hiY) / 2, yl * 0.1], [0, hiY + 0.3, -yl * 0.6], 0.19, 0.1]]));
       }
       sail.userData = { fa: true, course: false, emblem: em, furl: 1 };
-      boom.add(sail); group.add(boom);
+      boom.add(sail); mg.add(boom);
       booms.push(boom); sails.push(sail);
     }
     lo = base + up + 2.6;
@@ -287,7 +291,7 @@ export function buildShipModel(spec) {
       const sail = squareSail(w * 0.96, s ? wd(s - 1) * 0.96 : w, h, mats[0][mi === mainIdx && s === 0 ? 1 : 0]);
       sail.userData = { course: s === 0, emblem: mi === mainIdx && s === 0 ? 1 : 0, furl: 1 };
       yard.add(sail);
-      group.add(yard);
+      mg.add(yard);
       yards.push(yard); sails.push(sail);
       lo = hi;
     }
@@ -299,7 +303,7 @@ export function buildShipModel(spec) {
       const sail = flatSail([[0, -0.3], [0, -bl], [pk, -bl * 0.72], [th, -0.3]], mats[0][0], bl * 0.09);
       sail.userData = { fa: true, course: false, emblem: 0, furl: 1 };
       boom.add(spars([[[0, 0, 0], [0, 0, -bl * 1.04], 0.17 * thick, 0.11 * thick], [[0, th, 0], [0, pk + 0.2, -bl * 0.76], 0.14 * thick, 0.09 * thick]]), sail);
-      group.add(boom); booms.push(boom); extra.push(sail);
+      mg.add(boom); booms.push(boom); extra.push(sail);
     }
     // standing rigging
     const ns = L < 26 ? 2 : n ? 4 : 3, gap = L * 0.028, y0 = railY(t) + 0.05;
@@ -312,14 +316,17 @@ export function buildShipModel(spec) {
         const bz = z - L * 0.1; line([0, his[n - 1], z], [sx * railX(bz / L + 0.5), railY(bz / L + 0.5), bz]);
       }
     }
+    mg.add(M.mesh()); group.add(mg);
   });
   // stays: each mast is held forward to the one ahead of it, the foremast to the bowsprit
   const fore = mastZ[0] * L, tipZ = L / 2 + L * 0.2, tipY = deckY(1) + 2.6, sprit = [0, deckY(1) + 1.6 - L * 0.15 * Math.sin(0.22), L / 2 + L * 0.06 - L * 0.15 * Math.cos(0.22)];
   tops.forEach((p, i) => {
     const a = tops[i - 1];
+    lineTo = masts[i].lines;
     if (a) { line([0, p[1], p[2]], [0, deckY(a[2] / L + 0.5) + lift(a[2] / L + 0.5) + 0.6, a[2] - 0.5]); line([0, p[3], p[2]], [0, a[1], a[2]]); }
     else line([0, p[1], p[2]], [0, deckY(1) + 1.3, L / 2 - 0.4]);
   });
+  lineTo = lines;
   // bowsprit + jib
   S.bar(sprit, [0, tipY, tipZ], 0.24 * thick, WOOD, 6, 0.13 * thick);
   S.bar([0, deckY(1) + 1.9, L / 2 + L * 0.1], [0, deckY(1) + 0.3, L / 2 + L * 0.105], 0.07 * thick, IRON, 4);
@@ -327,8 +334,13 @@ export function buildShipModel(spec) {
   const jt = deckY(mastZ[0] + 0.5) + L * 0.62 * (spec.rigScale || 1);
   const jib = flatSail([[tipY + 0.3, tipZ - 0.4], [jt, fore + 0.9], [deckY(0.8) + 2.4, fore + 2.2]], mats[0][0], L * 0.035);
   jib.userData = { course: false, emblem: 0, jib: true, furl: 1 };
-  group.add(jib); sails.push(jib, ...extra);
-  line([0, tipY, tipZ], [0, jt + 1, fore]);
+  masts[0].group.add(jib); sails.push(jib, ...extra); // the jib goes with the foremast
+  lineTo = masts[0].lines; line([0, tipY, tipZ], [0, jt + 1, fore]); lineTo = lines;
+  for (const m of masts) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(m.lines, 3));
+    m.group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x2a2018, transparent: true, opacity: 0.7 })));
+  }
   const lg = new THREE.BufferGeometry();
   lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
   group.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2a2018, transparent: true, opacity: 0.7 })));
@@ -337,7 +349,7 @@ export function buildShipModel(spec) {
   const fw = 3.6 * Math.max(1, thick * 0.9), fg = new THREE.PlaneGeometry(fw, fw * 0.58, 8, 2); fg.translate(fw / 2, 0, 0);
   const flag = new THREE.Mesh(fg, new THREE.MeshLambertMaterial({ map: flagTexture(spec), side: THREE.DoubleSide }));
   flag.position.copy(mainTop).add(new THREE.Vector3(0, 0.2 - fw * 0.29, 0));
-  group.add(flag);
+  masts[mainIdx].group.add(flag); // her colours fly from the mainmast, and go with it
 
   // guns: barrel, carriage and port for each; a lower-deck gun gets a lid hinged up over its port
   const muzzles = { port: [], stbd: [] };
@@ -419,5 +431,5 @@ export function buildShipModel(spec) {
 
   group.add(S.mesh());
   if (!glow.empty) group.add(glow.mesh(GLOW));
-  return { group, yards, sails, booms, flag, muzzles, mats, decks, oars, mastH: L * 0.92 * (spec.rigScale || 1) + spec.D };
+  return { group, yards, sails, booms, flag, muzzles, mats, decks, oars, masts: masts.map((m) => m.group), mastH: L * 0.92 * (spec.rigScale || 1) + spec.D };
 }

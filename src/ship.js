@@ -37,20 +37,41 @@ export const OARS = {
   drain: 0.065, // stamina spent per second sprinting (about 15 s from fresh)
   refill: 0.03, // stamina back per second doing anything else (about 33 s from empty to full)
   spent: 0.3, // spent at 0, they stop dead until they are back to this (about 10 s)
-  aim: [1, 0.9, 1], // her guns' spread for each stroke, as SAILS[].aim: steadiest holding water
+  aim: [1, 0.9, 1], // her guns' spread for each stroke: steadiest holding water (a sailing ship's comes from her heel: RIG)
   sprintAim: 1.3, // and wilder at a sprint
-  gale: 0.5, // in a gale the stroke is cut to this
+  heavy: 0.8, // a hard wind cuts the stroke: by this much for each step of strength above a working breeze, down to half
 };
+// Pressure: the wind on her canvas, strength (gusts included) times the sail she has set. It drives her, and it loads
+// her rig: her load is pressure over what the rig bears (lighter rigs bear less, a shot-up rig less again), so it
+// rises and falls with every gust. Her rig breaks at a load well above 1, its break line; every second spent over 1
+// fatigues it and brings that line down, and time under 1 lets it climb back. When her load touches the line a mast
+// goes over the side: catastrophe (see Ship.dismast).
+// Pressure also heels her: the part of it that pushes sideways (most on a reach, least running before it), less the
+// more she weighs. Heel is what throws her guns off.
+export const RIG = {
+  bears: 1.05, // pressure a brig's rig bears without fatigue: full sail in a working breeze, just. A gust is too much
+  massPow: 0.15, // bigger, heavier rigs bear a little more: times mass to this
+  shot: 0.4, // a rig shot to rags bears this share less
+  fresh: 2.1, // a sound rig breaks at this load: a hard squall on full sail in a hard blow, and nothing less
+  fatigue: 0.03, // the break line comes down this much per second for each unit of load over 1
+  mend: 0.05, // and climbs back this much per second for each unit of load under 1
+  wreck: 6, // seconds the wreck of a mast drags alongside before it is cut away: she slews to it and all but stops
+  wreckKill: 0.06, // share of her crew lost under the falling rig (and a few more)
+  heelSide: 0.4, // share of pressure that heels her running dead before the wind; all of it on the beam
+  aim: [0.4, 0.85], // her guns' spread is 0.8 up to this much heel, then grows this much per unit of heel more
+};
+export const rigBears = (s) => RIG.bears * s.mass ** RIG.massPow * (1 - RIG.shot * (1 - s.sailR));
 export const STROKES = ['Back water', 'Holding water', 'Rowing']; // names of the strokes, -1 to 1
 export const helmFloor = (mass) => clamp(HANDLING.helmFloor / mass ** 1.5, 0.06, 0.4);
-// Sail settings: more canvas is faster; less is a steadier gun platform, harder to dismast, and turns tighter only
-// because she is going slower. Canvas also drives her round when she has no way on, so a ship with her sails shot
-// away, or furled, answers her helm worse when she is slow.
+// Sail settings: more canvas is faster, a bigger target for chain, and more pressure on her rig (RIG): it heels her,
+// so her guns are wilder, and strains the rig. How much depends on the wind: in light airs full sail costs nothing.
+// She turns tighter with less only because she is going slower. Canvas also drives her round when she has no way on,
+// so a ship with her sails shot away, or furled, answers her helm worse when she is slow.
 export const SAILS = [
-  { name: 'Furled', spd: 0, aim: 0.8, dmg: 0.3 },
-  { name: 'Reefed', spd: 0.4, aim: 0.8, dmg: 0.5 },
-  { name: 'Battle sails', spd: 0.7, aim: 1, dmg: 0.75 },
-  { name: 'Full sail', spd: 1, aim: 1.3, dmg: 1.15 },
+  { name: 'Furled', spd: 0, dmg: 0.3 },
+  { name: 'Reefed', spd: 0.4, dmg: 0.5 },
+  { name: 'Battle sails', spd: 0.7, dmg: 0.75 },
+  { name: 'Full sail', spd: 1, dmg: 1.15 },
 ];
 // how much her canvas is pulling, 1 for whole battle sails: furled 0, chain-shot rags about half
 export const drive = (s) => Math.min(1.2, SAILS[s.sailLevel].spd / 0.7) * (HANDLING.bare + (1 - HANDLING.bare) * s.sailR);
@@ -119,6 +140,7 @@ export class Ship {
     this.reload = {}; this.reloadMax = {};
     for (const k of this.sides) { this.reload[k] = 0; this.reloadMax[k] = 1; }
     this.side = isPlayer ? 0 : 1; this.ai = null; this.grapple = 0; this.out = null;
+    this.str = 1; this.pressure = 0; this.heel = 0; this.load = 0; this.line = RIG.fresh; this.carried = 0; this.wreckT = 0; // see RIG
     this.oar = spec.oars ? 1 : 0; this.sprint = false; this.stamina = 1; this.anchored = !!spec.anchored; this.aground = 0; this.offT = 0; this.weighT = 0;
     this.ammo = 'round';
     this.stock = { chain: 0, grape: 0, fire: 0, ...(spec.stock || {}) };
@@ -157,7 +179,7 @@ export class Ship {
     const k = this.oar;
     if (!this.spec.oars || !k || this.spent) return 0;
     const fresh = this.sprinting ? OARS.sprint * (0.75 + 0.25 * clamp(this.stamina / 0.4, 0, 1)) : 1; // a tiring crew pulls a slower sprint
-    return this.spec.oars * OARS.stroke[k + 1] * Math.sign(k) * fresh * (0.3 + 0.7 * this.crewR) * ((world.wind.str ?? 1) > 1.3 ? OARS.gale : 1);
+    return this.spec.oars * OARS.stroke[k + 1] * Math.sign(k) * fresh * (0.3 + 0.7 * this.crewR) * clamp(1 - OARS.heavy * ((world.wind.base ?? world.wind.str ?? 1) - 1), 0.5, 1);
   }
   get stroke() { return this.spent ? 0 : this.oar; } // the stroke she is pulling: see OARS
   get sprinting() { return this.sprint && !this.spent && this.oar !== 0; } // sprinting ahead or astern
@@ -172,7 +194,7 @@ export class Ship {
   }
   maxSpeedNow(world) {
     const off = wrap(this.heading - world.wind.dir);
-    const str = world.wind.str ?? 1, windF = windFor(str, this.mass);
+    const str = this.str, windF = windFor(str, this.mass);
     const v = this.spec.speed * SAILS[this.sailLevel].spd * polar(off, this.spec.point) * (HANDLING.bare + (1 - HANDLING.bare) * this.sailR) * (this.hullR < 0.3 ? 0.82 : 1) * windF;
     if (this.spec.oars) return this.oarSpeed(world);
     return this.sailLevel > 0 ? Math.max(v, (this.spec.sweeps || 0) * this.crewR) : v; // sweeps: oars give a floor under the wind
@@ -186,17 +208,21 @@ export class Ship {
       if (!frozen) for (const s of this.sides) if (this.reload[s] > 0) this.reload[s] = Math.max(0, this.reload[s] - dt * (this.fire > 0 ? 0.5 : 1));
     } else if (!frozen) {
       const held = this.anchored || this.aground > 0;
-      const oars = this.oarSpeed(world), tgt = this.struck || held ? 0 : this.maxSpeedNow(world);
+      if (!sp.oars && this.sailLevel > this.sailCap) this.sailLevel = this.sailCap;
+      this.leeSign = Math.sign(Math.sin(wrap(world.wind.dir - this.heading))) || 1;
+      this.feel(world);
+      const oars = this.oarSpeed(world), tgt = this.struck || held ? 0 : this.maxSpeedNow(world) * (this.wreckT > 0 ? 0.15 : 1); // a wreck alongside is a sea anchor
       const m = this.mass, rowing = !!oars;
       this.speed += (tgt - this.speed) * Math.min(1, (dt * (held ? 2.2 : rowing && Math.abs(tgt) > Math.abs(this.speed) ? OARS.surge : tgt > this.speed ? HANDLING.gather : HANDLING.shed)) / m ** 0.8);
       this.rudder += clamp(this.input.turn - this.rudder, -dt * 2.2, dt * 2.2);
-      const str = world.wind.str ?? 1;
+      const str = this.str;
       const floor = helmFloor(m) * clamp(str, 0, 1) * drive(this), way = floor + (1 - floor) * clamp(this.speed / (HANDLING.helmAt * sp.speed), 0, 1);
       // the hull swings toward the rate the rudder asks for; a heavy hull takes longer to start and to stop swinging.
       // At anchor she is hauled round on a spring, slowly but whatever the wind; aground she does not answer at all.
       const rate = this.aground > 0 ? 0 : this.anchored ? (this.weighT > 0 ? 0 : (this.rudder * HANDLING.spring * (0.35 + 0.65 * this.crewR)) / this.mass ** 0.7) : this.rudder * sp.turn * Math.max(way, this.manned ? HANDLING.pivot : 0) * HANDLING.rudder;
       this.yaw += (rate - this.yaw) * Math.min(1, dt / (0.35 * m));
       this.heading = wrap(this.heading + this.yaw * dt);
+      if (this.wreckT > 0) { this.wreckT -= dt; if (!held) this.heading = wrap(this.heading + this.wreckSide * 0.28 * dt); } // she slews round to the wreck
       this.speed *= 1 - Math.abs(this.rudder) * HANDLING.drag * m * dt;
       if (this.aground > 0) this.aground = Math.max(0, this.aground - dt);
       this.offT -= dt;
@@ -208,8 +234,7 @@ export class Ship {
         if (!this.spent && this.stamina <= 0 && sprinting) this.spent = true;
         else if (this.spent && this.stamina >= OARS.spent) this.spent = false;
       }
-      // carrying full sail in a gale tears it
-      if ((world.wind.str ?? 1) > 1.3 && this.sailLevel === TOP && !held) this.sails = Math.max(0, this.sails - 0.9 * dt);
+      if (!sp.oars) this.strainRig(dt);
       // leeway: the wind pushes her to leeward, hardest close-hauled (her canvas pulls more sideways than ahead) and
       // when she is slow (her keel has no grip without way on); head to wind with her sails aback it pushes her astern.
       // High sides and tall rigs catch more wind; a deep keel holds her. It grows with the wind as her speed does, so
@@ -233,6 +258,39 @@ export class Ship {
     this.float(world);
   }
 
+  // the wind as she feels it here (gusts included), the pressure on her canvas and the heel it gives her: see RIG
+  feel(world) {
+    this.str = world.strAt ? world.strAt(this.pos.x, this.pos.z) : world.wind.str ?? 1;
+    if (this.spec.oars || this.spec.fixed) { this.pressure = this.heel = 0; return; }
+    this.pressure = this.str * SAILS[this.sailLevel].spd * (HANDLING.bare + (1 - HANDLING.bare) * this.sailR);
+    const side = RIG.heelSide + (1 - RIG.heelSide) * Math.abs(Math.sin(wrap(this.heading - world.wind.dir)));
+    this.heel = (this.pressure * side) / Math.sqrt(this.mass);
+  }
+  // how much her heel throws her guns off (1 for a brig under battle sails on a reach in a working breeze, about)
+  get heelAim() { return 0.8 + RIG.aim[1] * Math.max(0, this.heel - RIG.aim[0]); }
+  // how near her rig is to breaking, 0 (easy, at or under what it bears) to 1 (her load is at the break line)
+  get strain() { return this.load <= 1 ? 0 : clamp((this.load - 1) / Math.max(0.01, this.line - 1), 0, 1); }
+  // the highest sail she can still set: each mast lost takes the top setting, a one-masted ship's two (never below
+  // reefed: the people rig something on the stump)
+  get sailCap() { return Math.max(1, TOP - this.carried * ((this.spec.masts || 1) === 1 ? 2 : 1)); }
+  // load against the break line (RIG); `carriedT` tells the game a mast went, for the news
+  strainRig(dt) {
+    if (this.struck || this.sinking > 0) return;
+    this.load = this.pressure / rigBears(this);
+    this.line = clamp(this.line + dt * (this.load > 1 ? -RIG.fatigue * (this.load - 1) : RIG.mend * (1 - this.load)), 1, RIG.fresh);
+    if (this.load >= this.line) this.dismast();
+  }
+  // a mast goes over the side: its share of her canvas with it, her top sail setting for good, men under the wreck,
+  // and the wreck itself dragging alongside to leeward until her people cut it away (`wreckT`, `wreckSide`)
+  dismast() {
+    const masts = Math.max(1, this.spec.masts || 1);
+    this.sails = Math.max(0, this.sails - this.sailsMax / masts);
+    this.carried++; this.carriedT = 1; this.line = RIG.fresh;
+    this.crew = Math.max(1, this.crew - Math.round(this.crew * RIG.wreckKill + 2));
+    this.wreckT = RIG.wreck; this.wreckSide = this.lee;
+    this.sailLevel = Math.min(this.sailLevel, this.sailCap);
+  }
+  get lee() { return this.leeSign || 1; } // which side is to leeward: 1 port (heading + PI/2), -1 starboard
   // how high she rides on the waves (and how low, sinking): shot meets her hull where it is
   float(world) {
     if (this.spec.fixed) { this.y = 0; return; }
