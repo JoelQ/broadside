@@ -57,7 +57,7 @@ for (const hud of huds) for (const size of sizes) {
         const s = Math.sin(P.heading), c = Math.cos(P.heading);
         E.pos.x = P.pos.x - c * 26; E.pos.z = P.pos.z + s * 26; E.heading = P.heading + 0.2; E.speed = 2; P.speed = 2.5; P.sailLevel = 1; E.sails = E.sailsMax * 0.3;
       }
-      if (sc.then === 'hurt') { P.fire = 2; P.fireT = 11; P.hull = P.hullMax * 0.24; }
+      if (sc.then === 'hurt') { P.fire = 2; P.fireT = 11; P.hull = P.hullMax * 0.24; G.world.setWind(undefined, 1.7, true); P.sailLevel = 3; } // and a hard wind on full sail: the rig pressed
       G.bot = null; G.fast = false; G.paused = false;
       G.api.snapCamera();
       G.step(1 / 30, 20);

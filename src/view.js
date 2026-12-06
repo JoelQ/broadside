@@ -558,6 +558,7 @@ function updateMelee() {
 }
 function drawRadar(p, e) {
   const x = rctx, S = 300, c = S / 2, R = 138, range = 520, k = R / range;
+  const big = G.radarBig || 1; // marks drawn larger when the chart is shown small (a HUD pitch, hudlab.js)
   x.clearRect(0, 0, S, S);
   x.save(); x.translate(c, c);
   x.fillStyle = 'rgba(12,34,52,.85)'; x.beginPath(); x.arc(0, 0, R, 0, 7); x.fill();
@@ -589,17 +590,17 @@ function drawRadar(p, e) {
     if (d > R - 8) { if (o !== e) continue; ex *= (R - 8) / d; ey *= (R - 8) / d; }
     x.save(); x.translate(ex, ey); x.rotate(-(o.heading - p.heading));
     x.fillStyle = !o.active ? '#8a8a8a' : o.side === p.side ? '#7ab8ff' : '#ff5b4a';
-    const q = o === e ? 1 : 0.72;
+    const q = (o === e ? 1 : 0.72) * big;
     if (o.spec.fixed) x.fillRect(-7 * q, -7 * q, 14 * q, 14 * q);
     else { x.beginPath(); x.moveTo(0, -11 * q); x.lineTo(6 * q, 8 * q); x.lineTo(-6 * q, 8 * q); x.fill(); }
-    if (o === e) { x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.arc(0, 0, 14, 0, 7); x.stroke(); }
+    if (o === e) { x.strokeStyle = '#fff'; x.lineWidth = 1.5 * big; x.beginPath(); x.arc(0, 0, 14 * big, 0, 7); x.stroke(); }
     x.restore();
   }
   x.restore();
-  x.fillStyle = '#f3ead2'; x.beginPath(); x.moveTo(0, -13); x.lineTo(7, 10); x.lineTo(0, 6); x.lineTo(-7, 10); x.fill();
-  x.strokeStyle = 'rgba(201,162,74,.9)'; x.lineWidth = 3; x.beginPath(); x.arc(0, 0, R, 0, 7); x.stroke();
+  x.fillStyle = '#f3ead2'; x.beginPath(); x.moveTo(0, -13 * big); x.lineTo(7 * big, 10 * big); x.lineTo(0, 6 * big); x.lineTo(-7 * big, 10 * big); x.fill();
+  x.strokeStyle = 'rgba(201,162,74,.9)'; x.lineWidth = 3 * big; x.beginPath(); x.arc(0, 0, R, 0, 7); x.stroke();
   x.rotate(-wrap(world.wind.dir - p.heading));
-  x.fillStyle = '#8fd0ff'; x.beginPath(); x.moveTo(0, R - 30); x.lineTo(9, R - 6); x.lineTo(0, R - 12); x.lineTo(-9, R - 6); x.fill();
+  x.fillStyle = '#8fd0ff'; x.beginPath(); x.moveTo(0, R - 30 * big); x.lineTo(9 * big, R - 6); x.lineTo(0, R - 12 * big); x.lineTo(-9 * big, R - 6); x.fill();
   x.fillRect(-1.5, R - 12, 3, 12);
   x.restore();
 }
