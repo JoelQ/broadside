@@ -187,6 +187,25 @@ export class Sfx {
     n.forEach((fq, i) => { this.tone(0.5, 'sawtooth', fq, fq, 0.07, i * 0.22); this.tone(0.5, 'triangle', fq / 2, fq / 2, 0.1, i * 0.22); });
   }
   creak() { this.tone(0.3, 'sawtooth', 70 + Math.random() * 30, 55, 0.05); }
+  // a gust: wind rising in the rigging and dying away
+  gust(v = 1) {
+    const c = this.ctx; if (!c || v <= 0.02) return;
+    const t = c.currentTime, src = c.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+    const fl = c.createBiquadFilter(); fl.type = 'bandpass'; fl.Q.value = 0.8;
+    // shaped like the front itself (GUST.shape in sea.js): hits in under half a second, holds, eases off
+    fl.frequency.setValueAtTime(300, t); fl.frequency.exponentialRampToValueAtTime(1000 + 600 * v, t + 0.4); fl.frequency.setValueAtTime(1000 + 600 * v, t + 1.4); fl.frequency.exponentialRampToValueAtTime(320, t + 3.2);
+    const g = c.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.4 * Math.min(1.4, v), t + 0.4); g.gain.setValueAtTime(0.4 * Math.min(1.4, v), t + 1.4); g.gain.exponentialRampToValueAtTime(0.001, t + 3.2);
+    src.connect(fl); fl.connect(g); g.connect(this.master); src.start(t, Math.random()); src.stop(t + 3.3);
+  }
+  // the rig under too much: a deep groan of timber
+  groan(k = 1) { this.tone(0.9, 'sawtooth', 52 + Math.random() * 10, 38, 0.08 * k); this.tone(0.6, 'triangle', 110, 70, 0.05 * k, 0.1); }
+  // a mast going: the crack of the spar, canvas tearing, and the crash of it into the sea
+  crack() {
+    this.noise(0.12, 'highpass', 3000, 1200, 1.0); this.tone(0.25, 'square', 240, 60, 0.35);
+    this.noise(1.2, 'lowpass', 1800, 80, 0.9, 1, 0.05); this.tone(0.9, 'sine', 70, 28, 0.9, 0.05);
+    this.noise(0.8, 'highpass', 900, 3600, 0.35, 1, 0.25);
+    this.noise(1.4, 'bandpass', 1600, 300, 0.6, 0.6, 1.1); this.tone(0.5, 'sine', 90, 35, 0.5, 1.1);
+  }
   ambient() {
     const c = this.ctx;
     const src = c.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;

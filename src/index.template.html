@@ -57,7 +57,7 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.74em;background:rgba(255
 
 #dial{left:10px;bottom:10px;padding:6px 10px 6px 6px;display:flex;gap:10px;align-items:center}
 #radar{width:176px;height:176px;display:block}
-#sailInfo{font-size:13px;line-height:1.45;min-width:128px}
+#sailInfo{font-size:13px;line-height:1.45;width:136px}
 #sailInfo .big{font:400 26px/1 var(--head);color:var(--brass)}
 #sailName{font:400 17px var(--head);letter-spacing:.5px}
 #sailBars{display:flex;align-items:flex-end;gap:4px;height:44px;margin:4px 0 2px} #sailBars i{width:20px;background:rgba(255,255,255,.14);border-radius:2px 2px 0 0;border:1px solid rgba(255,255,255,.2)}
@@ -179,10 +179,16 @@ body.touch #coach{bottom:auto;top:130px;font-size:14px}
 #clock{margin:4px auto 0;font-size:13px;color:#ffe29a;font-variant-numeric:tabular-nums;letter-spacing:.3px} #objText:empty+#clock{margin-top:0}
 #clock .t{height:4px;width:min(220px,100%);margin:3px auto 1px;background:rgba(0,0,0,.55);border-radius:2px;overflow:hidden} #clock .t i{display:block;height:100%;background:#d7b25a;transition:width .3s linear}
 #clock.good{color:#a9e6c8} #clock.good .t i{background:#6fcf9f} #clock.low{color:#ff9a8a} #clock.low .t i{background:#ff6a5a} #clock.low .lbl{animation:clockpulse 1s ease-in-out infinite} @keyframes clockpulse{50%{opacity:.55}}
+#rigTag{position:fixed;left:0;top:0;width:150px;font-size:11.5px;text-align:center;text-shadow:0 1px 3px #000;pointer-events:none;opacity:0;transition:opacity .4s;white-space:nowrap} #rigTag.on{opacity:1}
+#rigTag .r{display:flex;align-items:center;gap:6px} #rigTag b{font-weight:600} #rigTag .t{flex:1;position:relative;height:8px;border-radius:4px;background:linear-gradient(90deg,rgba(0,0,0,.55) 45.45%,rgba(170,80,40,.6) 45.45%);box-shadow:0 1px 3px rgba(0,0,0,.6)}
+#rigTag .t i{display:block;height:100%;border-radius:4px;background:#e8e2d0} #rigTag .t i.warn{background:#e0b050} #rigTag .t i.bad{background:#ff5a4a} #rigTag .t i.pulse,#rigTag .t i.flash{animation:clockpulse .45s ease-in-out infinite}
+#rigTag .t u{position:absolute;top:-3px;width:2px;height:14px;margin-left:-1px;background:rgba(255,255,255,.45)} #rigTag .t .bears{left:45.45%} #rigTag .t .brk{width:3px;background:#ff4a3a;box-shadow:0 0 5px #ff4a3a;transition:left .3s}
+#rigTag .h{margin-top:2px;opacity:.9} #rigTag.bad .h{color:#ff9a8a;font-weight:600}
 .pip{position:fixed;left:0;top:0;font-size:11.5px;text-align:center;text-shadow:0 1px 3px #000;cursor:pointer;white-space:nowrap;pointer-events:auto}
 .pip .h{width:46px;height:4px;background:rgba(0,0,0,.5);margin:1px auto 0;border-radius:2px;overflow:hidden} .pip .h i{display:block;height:100%;background:#ff6a5a}
 .pip.friend{color:#a9d2ff} .pip.friend .h i{background:#7ab8ff} .pip.foe{color:#ffb4aa} .pip.out{color:#aaa;opacity:.7} .pip.out .h i{background:#888}
 #windName{font-size:12px;opacity:.85} #windName.bad{color:#ff9a8a;opacity:1}
+#sailBars i.gone{opacity:.12}
 #oars{font-size:12px;margin-top:3px;pointer-events:auto;cursor:pointer} #oars .t{height:5px;background:rgba(0,0,0,.5);border-radius:3px;overflow:hidden;margin-top:2px} #oars .t i{display:block;height:100%;background:#8fd0ff}
 #screen.dim{background:rgba(5,10,18,.8);overflow-y:auto;align-items:flex-start;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .story{max-width:660px;margin:auto;text-align:left;font-size:17px;line-height:1.45;text-shadow:0 1px 3px #000;padding:10px 4px}
@@ -332,6 +338,7 @@ body.touch #coach{bottom:auto;top:130px;font-size:14px}
 
 <div id="objective" class="hidden"><span id="objText"></span><div id="clock" class="hidden"><span class="lbl">⧗ <span id="clockText"></span></span><div class="t"><i id="clockBar"></i></div></div></div>
 <div id="pips"></div>
+<div id="rigTag"><div class="r"><b>Rig</b><div class="t"><i></i><u class="bears"></u><u class="brk"></u></div></div><div class="h"></div></div>
 <div id="tag" class="hidden"><div class="arrow"></div><span class="d"></span><div class="h"><i></i></div><div class="st"><i></i></div><div class="o"></div></div>
 <div id="floaters"></div>
 

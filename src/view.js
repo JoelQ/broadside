@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WorldView } from './world.js';
+import { gustShape, gustLen } from './sea.js';
 import { FX, Sfx } from './fx.js';
 import { ShipView } from './shipview.js';
 import { AMMO, AMMO_KEYS, CAL, SAILS, STROKES, TOP, noGoHalf, wrap, clamp, pointOfSail } from './ship.js';
@@ -206,7 +207,49 @@ function shipFx(s, dt) {
       fx.foam(bx, world.height(bx, bz) + 0.3, bz, s.fwdZ * side * v * 0.35, -s.fwdX * side * v * 0.35, 1.2 + v * 0.08, 1.4);
     }
   }
+  // a topmast carrying away: splinters at the masthead, and the wreck of it going over the side
+  if ((s.carried || 0) > (s.carriedSeen || 0)) fx.wood(s.toWorld(_l.set(0, sp.D + 3, 0), _m).clone(), 30); // the mast snaps at the deck
+  s.carriedSeen = s.carried || 0;
+  const sv = views.get(s);
+  if (sv && sv.splashed) { // and comes down in the sea alongside
+    sv.splashed = false;
+    const side = s.wreckSide || 1;
+    for (let k = 0; k < 5; k++) fx.splash(s.toWorld(_l.set(side * (sp.B * 0.5 + 3 + k * s.mastH * 0.15), 0, vrand(-0.2, 0.2) * sp.L), _m).clone(), 1.1);
+    if (s.isPlayer) G.shake = Math.max(G.shake, 1);
+  }
+  // pressed hard, her lee bow buries and throws spray
+  if (v > 4 && s.heel > 0.8 && Math.random() < (s.heel - 0.8) * 0.5) {
+    const lee = Math.sign(Math.sin(wrap(world.wind.dir - s.heading))) || 1, bx = s.pos.x + s.fwdX * sp.L * 0.35 - s.fwdZ * lee * sp.B * 0.5, bz = s.pos.z + s.fwdZ * sp.L * 0.35 + s.fwdX * lee * sp.B * 0.5;
+    fx.splash(_m.set(bx, world.height(bx, bz) + 0.5, bz), 0.25 + Math.min(0.35, (s.heel - 0.8) * 0.4));
+  }
   if (s.sinking > 0 && s.sinking < 7) fx.splash(_m.set(s.pos.x + vrand(-6, 6), 0.3, s.pos.z + vrand(-8, 8)), 0.4);
+}
+
+// ---------- gusts: dark bands of harder wind sweeping down the wind (sea.js gustAt) ----------
+// texture along the band's depth: v = 1 at its leading edge, which is sharp, fading out behind as the gust eases off
+const gustTex = (() => {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 128;
+  const x = c.getContext('2d');
+  for (let i = 0; i < 128; i++) { const tau = (1 - i / 127) * 3; x.fillStyle = `rgba(255,255,255,${gustShape(tau).toFixed(3)})`; x.fillRect(0, i, 4, 1); }
+  return new THREE.CanvasTexture(c);
+})();
+const gustMeshes = [];
+function gusts() {
+  const list = G.state === 'battle' || G.state === 'boarding' || G.state === 'ending' ? world.gusts : [];
+  const len = gustLen(), sx = Math.sin(world.wind.dir), sz = Math.cos(world.wind.dir), p = G.player;
+  while (gustMeshes.length < list.length) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1, 1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x041019, map: gustTex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    m.renderOrder = 2; scene.add(m); gustMeshes.push(m);
+  }
+  gustMeshes.forEach((m, i) => {
+    const q = list[i];
+    m.visible = !!q;
+    if (!q) return;
+    // centred across the wind on your ship, its leading edge at q.d down the wind
+    const lat = p.pos.x * sz - p.pos.z * sx, mid = q.d - len / 2;
+    m.position.set(sx * mid + sz * lat, 1.2, sz * mid - sx * lat); m.scale.set(1, 1, len); m.rotation.y = world.wind.dir;
+    m.material.opacity = Math.min(0.6, 0.15 + q.amp * 1.6);
+  });
 }
 
 // ---------- marks on the water ----------
@@ -422,7 +465,7 @@ function updateHUD(dt) {
   if (++hudTick % 4) return;
   setBars('p', p);
   $('ePanel').style.visibility = e ? '' : 'hidden';
-  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 && !s.isFort ? 'Taking on water' : '', s.sailR < 0.3 && !s.isFort && !s.spec.oars ? 'Rigging in tatters' : ''].filter(Boolean).join(' · ');
+  const st = (s) => [s.fire > 0 ? 'On fire' : '', s.aground > 0 ? 'Aground' : '', s.anchored ? (s === p ? 'At anchor: A / D haul on the spring' : 'At anchor') : '', s.spent ? 'Oarsmen spent' : '', s.hullR < 0.3 && !s.isFort ? 'Taking on water' : '', s.sailR < 0.3 && !s.isFort && !s.spec.oars ? 'Rigging in tatters' : '', s.wreckT > 0 ? 'Dismasted, wreck alongside' : s.carried ? `${s.carried} mast${s.carried > 1 ? 's' : ''} gone` : s.strain > 0.5 && s !== p ? 'Straining her rig' : ''].filter(Boolean).join(' · ');
   $('pStatus').textContent = st(p);
   const ob = G.sc.objective, obT = typeof ob === 'function' ? ob() : ob || '';
   if ($('objText').textContent !== obT) $('objText').textContent = obT;
@@ -450,10 +493,34 @@ function updateHUD(dt) {
   $('sailName').textContent = p.spec.oars ? (p.spent ? 'Oarsmen spent' : p.sprinting ? (p.oar > 0 ? 'Sprinting' : 'Sprinting astern') : STROKES[p.stroke + 1]) : SAILS[lv].name;
   // under sail: bars up to the sail set. Under oars: astern / hold / ahead, the stroke lit, doubled and gold at a sprint
   if (p.spec.oars) [...$('oarDial').children].forEach((el, i) => { const on = !p.spent && i === p.stroke + 1; el.classList.toggle('on', on); el.classList.toggle('sprint', on && p.sprinting); el.textContent = on && p.sprinting ? ['◀◀', '', '▶▶'][i] : ['◀', '■', '▶'][i]; });
-  else [...$('sailBars').children].forEach((el, i) => el.classList.toggle('on', i < lv));
+  else [...$('sailBars').children].forEach((el, i) => { el.classList.toggle('on', i < lv); el.classList.toggle('gone', i >= p.sailCap); }); // settings lost with a mast
   const pos = pointOfSail(off, p.spec.point), wn = world.windName();
   $('pos').textContent = p.aground > 0 ? 'Aground!' : pos === 'In irons' && world.wind.str > 0.3 && !p.spec.oars ? 'In irons!' : '';
-  $('windName').textContent = wn === 'Breeze' ? '' : wn; $('windName').className = wn === 'Gale' ? 'bad' : '';
+  $('windName').textContent = wn === 'Breeze' ? '' : wn;
+  if (!p.spec.oars) { // the rig (RIG in ship.js): her load now, spiking with gusts, against the break line that fatigue brings down
+    const FULL = 2.2, k = p.strain;
+    G.loadShown = (G.loadShown ?? p.load) + (p.load - (G.loadShown ?? p.load)) * Math.min(1, dt * 14); // eased a touch, so it does not flicker
+    if ((p.carried || 0) !== (p.rigSeen || 0)) { if (p.carried > (p.rigSeen || 0)) G.rigLostT = 4; p.rigSeen = p.carried; }
+    G.rigLostT = (G.rigLostT || 0) - dt;
+    // a gust reaching her: the wind rising in the rigging
+    const gust = world.gustAt ? world.gustAt(p.pos.x, p.pos.z) : 0;
+    if (gust > 0.02 && !G.inGust) { G.inGust = true; sfx.gust(Math.min(1.4, gust * 5 * Math.max(0.6, p.load))); } else if (gust < 0.005) G.inGust = false;
+    // the gauge floats under your ship, where you are looking, whenever the rig is pressed
+    const tagOn = battle && (p.load > 0.85 || G.rigLostT > 0 || p.wreckT > 0 || p.line < 2.05), rt = $('rigTag');
+    rt.classList.toggle('on', tagOn);
+    if (tagOn) {
+      const q = project(_m.set(p.pos.x, 0, p.pos.z)); // just under her hull: clear of the toasts above and the guns below
+      rt.style.transform = `translate(-50%,0) translate(${q.x}px,${q.y + 22}px)`;
+      const fi = rt.querySelector('i');
+      fi.style.width = (G.rigLostT > 0 ? 100 : Math.min(100, (G.loadShown / FULL) * 100)) + '%';
+      fi.className = G.rigLostT > 0 ? 'bad flash' : k > 0.6 ? 'bad pulse' : p.load > 1 ? 'warn' : '';
+      rt.querySelector('.brk').style.left = Math.min(100, (p.line / FULL) * 100) + '%';
+      rt.querySelector('.h').textContent = G.rigLostT > 0 ? 'Dismasted!' : p.wreckT > 0 ? 'Cutting the wreck away' : k > 0.6 ? 'About to go — ease sail (S)' : p.load > 1 ? 'Overloaded: the red line creeps in' : 'Pressed';
+      rt.classList.toggle('bad', G.rigLostT > 0 || k > 0.6);
+    }
+    // tension: the creaks come faster and the timbers groan as she nears breaking
+    if (k > 0.25 && (G.creakT = (G.creakT || 0) - dt) <= 0) { sfx.creak(); if (k > 0.55) sfx.groan(k); G.creakT = 1.4 - k * 1.15; }
+  }
   if (p.spec.oars) { $('oarName').textContent = 'Oarsmen: ' + (p.spent ? 'spent, they need their breath' : p.sprinting ? (p.stamina < 0.3 ? 'tiring fast' : 'spending their wind') : p.stamina < 1 ? 'getting their wind back' : 'fresh · hold Shift to sprint'); $('stam').style.width = p.stamina * 100 + '%'; }
   drawRadar(p, e);
   if (!e) { $('boardGo').classList.add('hidden'); return; }
@@ -777,13 +844,14 @@ function frame(dt) {
   if (home) harbor.update(dt);
   else for (const s of G.ships) shipFx(s, dt);
   balls(dt);
+  gusts();
   fx.update(dt);
   updateCamera(dt);
   worldView.update(dt, camera.position);
   worldView.updateStreaks(dt, home ? harbor.focus : p.pos);
   worldView.updateFeatures(dt, home ? harbor.focus : p.pos);
   if (now === 'battle' || now === 'boarding' || now === 'ending') { updateHUD(dt); if (__PLAYTEST__) HUDLAB.frame(hudTick, dt); }
-  else { for (const s of G.ships) if (s.arcs) s.arcs.grp.visible = false; windRing.visible = boardRing.visible = false; if ($('pips').firstChild) updatePips(p, false); }
+  else { for (const s of G.ships) if (s.arcs) s.arcs.grp.visible = false; windRing.visible = boardRing.visible = false; $('rigTag').classList.remove('on'); if ($('pips').firstChild) updatePips(p, false); }
   if (now === 'boarding') updateMelee();
   if (now === 'port') updatePortUI();
   updateFloaters(dt);
