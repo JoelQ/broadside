@@ -2,6 +2,8 @@ Credit Claude in commits with only `Co-Authored-By: Claude <noreply@anthropic.co
 
 When showing work to the user for them to try or validate, build with `npm run build:playtest` and share `dist/playtest.html` (for example, published as an artifact), not the public `dist/index.html`. The playtest build lets them jump straight to the mission, fight and ships the change affects; say which ones to pick.
 
+Before asking the user to play anything, run the checks that cover the change (`npm test`, and after a build the screen check and screenshots, plus the balance, handling or map tools if the change touches them), look at the pictures, and fix what they find. Then, when you ask, say what the checks covered and name only what is left for a person to judge (how it feels, looks or reads), so the user's time goes to that.
+
 ## Tools
 
 - `npm run map -- <leg>` draws a campaign leg from above and checks its layout (`--png` for images you can look at). Run it after changing any map in `src/missions.js`. See `tools/map/README.md`.
