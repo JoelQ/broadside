@@ -647,7 +647,6 @@ function battleUpdate(dt) {
   const alongside = e && e.side !== p.side && !e.sinking && e.out !== 'captured' && e.out !== 'blown' && sep(p, e) < BOARD_RANGE && relSpeed(p, e) < BOARD_SPEED && G.boardCd <= 0;
   G.canBoard = alongside && e.speed < grappleSpeed(p) && (e.active || G.sc.boardWrecks);
   if (p.sailLevel > 0 && p.speed < 2.5 && world.wind.str > 0.3 && !p.anchored && p.aground <= 0 && !p.oarSpeed(world) && Math.abs(wrap(p.heading - world.wind.dir)) > Math.PI - noGoHalf(p.spec) + 0.05) toastOnce('irons', 10, 'In irons — turn away from the wind’s eye!', 'bad', 3000);
-  if (p.strain > 0.7 && !p.spec.oars) toastOnce('strain', 12, 'The rig is groaning — ease her, or she loses a mast!', 'bad', 3000);
   for (const s of G.ships) if (s.carriedT) { // a mast over the side (Ship.dismast)
     s.carriedT = 0;
     if (s === p) { toast(`Dismasted! The wreck drags alongside — ${SAILS[p.sailCap].name.toLowerCase()} is the most she can set now`, 'bad', 5000); G.shake = 1.6; G.slowT = 1.3; }

@@ -101,17 +101,7 @@ const noGo = decal(new THREE.RingGeometry(21, 33, 24, 1, -0.6, 1.2), 0xff4a3a, 0
 const arrowShape = new THREE.Shape([[9, 0], [-1, 6.5], [-1, 2.4], [-11, 2.4], [-11, -2.4], [-1, -2.4], [-1, -6.5]].map(([x, y]) => new THREE.Vector2(x, y)));
 const windArrow = decal(new THREE.ShapeGeometry(arrowShape), 0xbfe6ff, 0.75);
 const arrowHold = new THREE.Group(); arrowHold.add(windArrow); windArrow.position.x = 46;
-// and astern of you, the load on your rig (RIG in ship.js): an arc that fills round the stern as the load rises, a
-// rust stretch where it is overloaded, and a red tick for the break line, so you watch it where you watch your ship
-const RIG_A = [Math.PI / 2 - 1.2, 2.4], RIG_R = [36, 40], RIG_FULL = 2.2;
-const rigArc = (a, b, r0 = RIG_R[0], r1 = RIG_R[1]) => new THREE.RingGeometry(r0, r1, Math.max(2, Math.ceil(b * 20)), 1, RIG_A[0] + RIG_A[1] * a, RIG_A[1] * Math.max(0.002, b - a)).rotateX(-Math.PI / 2);
-const rigRing = new THREE.Group();
-const rigTrack = decal(new THREE.RingGeometry(RIG_R[0], RIG_R[1], 48, 1, RIG_A[0], RIG_A[1] / RIG_FULL), 0x000000, 0.3);
-const rigOver = decal(new THREE.RingGeometry(RIG_R[0], RIG_R[1], 48, 1, RIG_A[0] + RIG_A[1] / RIG_FULL, RIG_A[1] * (1 - 1 / RIG_FULL)), 0xa04a22, 0.35);
-const rigFill = decal(new THREE.RingGeometry(RIG_R[0] + 0.6, RIG_R[1] - 0.6, 2, 1, 0, 0.01), 0xe8e2d0, 0.8);
-const rigTick = decal(new THREE.RingGeometry(RIG_R[0] - 2.5, RIG_R[1] + 2.5, 2, 1, -0.025, 0.05), 0xff4a3a, 0.95);
-rigRing.add(rigTrack, rigOver, rigFill, rigTick); rigFill.userData.k = -1;
-windRing.add(noGo, arrowHold, rigRing);
+windRing.add(noGo, arrowHold);
 windRing.visible = false; scene.add(windRing);
 // Around her: the ring you must be inside to board. White far off, amber when inside but passing too fast, green when ready.
 const boardRing = decal(new THREE.RingGeometry(BOARD_RANGE - 1.6, BOARD_RANGE, 72), 0xffffff, 0.3);
@@ -432,18 +422,6 @@ function updateHUD(dt) {
     arrowHold.scale.setScalar(0.45 + 0.55 * Math.min(1.4, world.wind.str));
     const stalled = Math.abs(wrap(p.heading - world.wind.dir)) > Math.PI - noGoHalf(p.spec);
     noGo.visible = !p.spec.oars; // the wind has no eye for a galley
-    rigRing.visible = !p.spec.oars;
-    if (!p.spec.oars) {
-      rigRing.rotation.y = p.heading;
-      const k = Math.min(1, (G.loadShown ?? p.load) / RIG_FULL), lost = G.rigLostT > 0;
-      if (Math.abs(k - rigFill.userData.k) > 0.004) { rigFill.geometry.dispose(); rigFill.geometry = rigArc(0, k, RIG_R[0] + 0.6, RIG_R[1] - 0.6); rigFill.userData.k = k; }
-      rigTick.rotation.y = RIG_A[0] + RIG_A[1] * Math.min(1, p.line / RIG_FULL);
-      const st = p.strain, hot = st > 0.6;
-      rigFill.material.color.setHex(lost || hot ? 0xff5a4a : p.load > 1 ? 0xe0b050 : 0xe8e2d0);
-      rigFill.material.opacity = lost ? 0.5 + 0.4 * Math.sin(G.t * 14) : hot ? 0.7 + 0.25 * Math.sin(G.t * 10) : p.load > 0.85 ? 0.85 : 0.45;
-      rigTrack.material.opacity = rigOver.material.opacity = p.load > 0.85 || lost ? 0.38 : 0.18;
-      rigTick.material.opacity = p.load > 0.85 || lost ? 0.95 : 0.4;
-    }
     noGo.material.opacity = stalled ? 0.5 + 0.2 * Math.sin(G.t * 9) : 0.3;
   }
   const boardable = e && e.side !== p.side && !e.sinking && (e.active || G.sc.boardWrecks) && e.out !== 'captured';
@@ -525,6 +503,18 @@ function updateHUD(dt) {
     const gust = world.gustAt ? world.gustAt(p.pos.x, p.pos.z) : 0;
     if (gust > 0.02 && !G.inGust) { G.inGust = true; sfx.gust(Math.min(1.4, gust * 5 * Math.max(0.6, p.load))); } else if (gust < 0.005) G.inGust = false;
     $('breakLine').style.left = Math.min(100, (p.line / FULL) * 100) + '%'; $('bearsLine').style.left = (1 / FULL) * 100 + '%';
+    // the same gauge floating under your ship, where you are looking, whenever the rig is pressed
+    const tagOn = battle && (p.load > 0.85 || G.rigLostT > 0 || p.wreckT > 0 || p.line < 2.05), rt = $('rigTag');
+    rt.classList.toggle('on', tagOn);
+    if (tagOn) {
+      const q = project(_m.set(p.pos.x, 0, p.pos.z)); // just under her hull: clear of the toasts above and the guns below
+      rt.style.transform = `translate(-50%,0) translate(${q.x}px,${q.y + 22}px)`;
+      const fi = rt.querySelector('i');
+      fi.style.width = Math.min(100, (G.loadShown / FULL) * 100) + '%'; fi.className = sw.className;
+      rt.querySelector('.brk').style.left = Math.min(100, (p.line / FULL) * 100) + '%';
+      rt.querySelector('.h').textContent = G.rigLostT > 0 ? 'Dismasted!' : p.wreckT > 0 ? 'Cutting the wreck away' : k > 0.6 ? 'About to go — ease sail (S)' : p.load > 1 ? 'Overloaded: the red line creeps in' : 'Pressed';
+      rt.classList.toggle('bad', G.rigLostT > 0 || k > 0.6);
+    }
     if ((p.carried || 0) !== (p.rigSeen || 0)) { if (p.carried > (p.rigSeen || 0)) G.rigLostT = 4; p.rigSeen = p.carried; }
     G.rigLostT = (G.rigLostT || 0) - dt;
     if (G.rigLostT > 0) { sw.style.width = '100%'; sw.className = 'bad flash'; }
@@ -871,7 +861,7 @@ function frame(dt) {
   worldView.updateStreaks(dt, home ? harbor.focus : p.pos);
   worldView.updateFeatures(dt, home ? harbor.focus : p.pos);
   if (now === 'battle' || now === 'boarding' || now === 'ending') updateHUD(dt);
-  else { for (const s of G.ships) if (s.arcs) s.arcs.grp.visible = false; windRing.visible = boardRing.visible = false; if ($('pips').firstChild) updatePips(p, false); }
+  else { for (const s of G.ships) if (s.arcs) s.arcs.grp.visible = false; windRing.visible = boardRing.visible = false; $('rigTag').classList.remove('on'); if ($('pips').firstChild) updatePips(p, false); }
   if (now === 'boarding') updateMelee();
   if (now === 'port') updatePortUI();
   updateFloaters(dt);
