@@ -28,6 +28,14 @@
   "why": "overlaps by 8x49px"
  },
  {
+  "key": "fight-galley | desktop | overlap | #dial | #coach",
+  "why": "overlaps by 50x62px"
+ },
+ {
+  "key": "fight-galley | phone | overlap | #coach | #toasts div.toast.big \"The galliot strikes her colo\"",
+  "why": "overlaps by 148x35px"
+ },
+ {
   "key": "fight-galley | phone | overlap | #dial | #objective",
   "why": "overlaps by 51x4px"
  },

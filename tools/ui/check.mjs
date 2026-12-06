@@ -10,13 +10,13 @@ import { pathToFileURL, fileURLToPath } from 'url';
 import path from 'path';
 import { LEGS } from '../balance/legs.mjs';
 import { measure } from './measure.js';
+import { MOMENTS, harness, sailIn, frameUp, legOpening } from './scenes.mjs';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2), opt = (n, d) => (args.includes('--' + n) ? args[args.indexOf('--' + n) + 1] : d);
 const filter = args.find((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
 const out = path.resolve(opt('out', 'out/ui')), re = filter ? new RegExp(filter, 'i') : null;
 const page0 = pathToFileURL(path.resolve(opt('html', path.join(here, '../../dist/index.html')))).href;
-const harness = readFileSync(path.join(here, '../balance/harness.js'), 'utf8');
 const knownFile = path.join(here, 'known.json'), known = JSON.parse(readFileSync(knownFile, 'utf8'));
 
 const se = devices['iPhone SE'], big = devices['iPhone 13'];
@@ -27,9 +27,9 @@ const SIZES = {
 };
 const sizes = opt('sizes', 'desktop,phone,phone-big').split(',');
 
-// Each scene sets the game up in the page. A fight scene plays a leg headless with a scripted captain until the
-// moment comes, then draws a second of it; the harness has stopped the page's own frame loop, so the check steps
-// frames itself (live: false). The other scenes run on the page's loop (live: true).
+// Each scene sets the game up in the page. A fight scene (scenes.mjs) plays a leg headless with a scripted captain
+// until the moment comes, then draws a second of it; the harness has stopped the page's own frame loop, so the check
+// steps frames itself (live: false). The other scenes run on the page's loop (live: true).
 const act = (a) => (page) => page.evaluate((a) => G.api.act(a), a);
 const port = (side, shop) => async (page) => {
   await page.evaluate(({ side, shop }) => {
@@ -40,39 +40,8 @@ const port = (side, shop) => async (page) => {
     if (shop) document.querySelector(shop)?.click();
   }, { side, shop });
 };
-// sail a leg in with a scripted captain: `until` a test holds (or t seconds), then `then` sets the moment up
-const fight = (sc) => async (page) => {
-  await page.addScriptTag({ content: harness });
-  await page.evaluate((sc) => {
-    H.setupLeg({ mission: sc.mission, leg: sc.leg, side: sc.side, hull: sc.hull || 'brig', seed: 1, draw: true });
-    G.bot = H.bot([{ kill: 'all', move: sc.move || 'duel', ammo: 'round', board: 'never' }]);
-    const P = G.player, near = (d) => G.enemy && G.api.sep(P, G.enemy) < d;
-    const bears = () => G.enemy && P.sides.some((sd) => G.api.inArc(P, sd, G.enemy, 1.0)) && near(200);
-    let t = 0;
-    const done = () => (sc.until === 'bears' ? bears() : sc.near ? near(sc.near) : false);
-    while (t < (sc.t || 0) && G.state === 'battle' && !done()) { G.tick(0.05, 1); t += 0.05; }
-    const E = G.enemy;
-    if (sc.then === 'alongside') { // close aboard her, both slow: the boarding moment
-      const s = Math.sin(P.heading), c = Math.cos(P.heading);
-      E.pos.x = P.pos.x - c * 26; E.pos.z = P.pos.z + s * 26; E.heading = P.heading + 0.2; E.speed = 2; P.speed = 2.5; P.sailLevel = 1; E.sails = E.sailsMax * 0.3;
-    }
-    if (sc.then === 'hurt') { P.fire = 2; P.fireT = 11; P.hull = P.hullMax * 0.24; }
-    if (sc.then === 'melee') { const s = Math.sin(P.heading), c = Math.cos(P.heading); E.pos.x = P.pos.x - c * 26; E.pos.z = P.pos.z + s * 26; E.speed = P.speed = 1; G.api.startBoarding(P, E); }
-    if (sc.then === 'coach') G.coach = { i: 0, t: 0 };
-    if (sc.oar) { P.stroke = 1; P.sprinting = true; P.stamina = 0.55; }
-    G.bot = null; G.fast = false; G.paused = false;
-    G.api.snapCamera();
-    G.step(1 / 30, 20);
-    for (const s of sc.says || []) G.api.toast(s[0], s[1], 60000);
-    if (sc.then === 'pause') G.api.tap('p');
-    if (sc.then === 'won' || sc.then === 'lost') { G.api.endBattle(sc.then); G.step(1 / 30, 150); }
-  }, sc);
-};
-const legScene = (L) => async (page) => {
-  await page.addScriptTag({ content: harness });
-  await page.evaluate((cfg) => { H.setupLeg({ ...cfg, hull: 'brig', seed: 1, draw: true }); G.fast = false; G.paused = false; G.bot = null; G.api.snapCamera(); G.step(1 / 30, 30); }, { mission: L.mission, leg: L.leg, side: L.side, carry: L.carry });
-};
-const SPEECH = ['Manolis: “The battery is on the western point and looks south-west. It was built to stop ships coming the obvious way.”', ''];
+const fight = (sc) => async (page) => { await page.addScriptTag({ content: harness }); await page.evaluate(sailIn, sc); await page.evaluate(frameUp, sc); };
+const legScene = (L) => async (page) => { await page.addScriptTag({ content: harness }); await page.evaluate(legOpening, { mission: L.mission, leg: L.leg, side: L.side, carry: L.carry }); };
 const SCENES = [
   { name: 'title', live: true, run: async () => {} },
   { name: 'prologue', live: true, run: async (page) => { await page.evaluate(() => localStorage.clear()); await act('camp:new')(page); } },
@@ -81,23 +50,13 @@ const SCENES = [
   { name: 'port-shop', live: true, run: port('venice', '#spots .spot') },
   { name: 'port-compare', live: true, run: port('ottoman', '#fleetList .spot') },
   ...LEGS.map((L) => ({ name: 'leg-' + L.name.replace(/[^\w]+/g, '-').toLowerCase(), run: legScene(L) })),
-  { name: 'fight-coach', run: fight({ mission: 'm0', leg: 0, t: 2, then: 'coach' }) },
-  { name: 'fight-approach', run: fight({ mission: 'm1', leg: 0, side: 'ottoman', t: 6, says: [SPEECH] }) },
-  { name: 'fight-broadside', run: fight({ mission: 'm0', leg: 0, t: 90, until: 'bears', says: [['Target: Gorgona', '']] }) },
-  { name: 'fight-alongside', run: fight({ mission: 'm0', leg: 0, t: 25, then: 'alongside' }) },
-  { name: 'fight-trouble', run: fight({ mission: 'm0', leg: 0, t: 50, near: 160, then: 'hurt', says: [['Fires are spreading below!', 'bad'], ['Pilot: “Wind’s about to shift, veering.”', '']] }) },
-  { name: 'fight-galley', run: fight({ mission: 'm3', leg: 0, side: 'venice', hull: 'galley', t: 40, near: 170, oar: true, says: [['The galliot strikes her colours!', 'big']] }) },
-  { name: 'fight-fort', run: fight({ mission: 'm5', leg: 0, side: 'ottoman', t: 60, near: 420 }) },
-  { name: 'fight-melee', run: fight({ mission: 'm0', leg: 0, t: 20, then: 'melee' }) },
-  { name: 'fight-paused', run: fight({ mission: 'm0', leg: 0, t: 10, then: 'pause' }) },
-  { name: 'fight-won', run: fight({ mission: 'm0', leg: 0, t: 5, then: 'won' }) },
-  { name: 'fight-lost', run: fight({ mission: 'm0', leg: 0, t: 5, then: 'lost' }) },
+  ...Object.entries(MOMENTS).map(([k, sc]) => ({ name: 'fight-' + k, run: fight(sc) })),
 ].filter((s) => !re || re.test(s.name));
 // --selftest: one broadside with something broken of every kind the check fails on, which it must all find
 const SELFTEST = args.includes('--selftest');
 const BROKEN = ['overlap', 'wrong-stat', 'clipped', 'covered', 'jumps'];
 if (SELFTEST) SCENES.splice(0, SCENES.length, { name: 'selftest', run: async (page) => {
-  await fight({ mission: 'm0', leg: 0, t: 90, until: 'bears' })(page);
+  await fight({ ...MOMENTS.broadside, says: [] })(page);
   await page.evaluate(() => {
     const css = document.createElement('style');
     css.textContent = '#ePanel{left:60px!important;right:auto!important} #eOarRow{display:grid!important}'; // over your panel; Oars on a brig
@@ -116,6 +75,7 @@ let errors = 0;
 for (const size of sizes) {
   mkdirSync(path.join(out, size), { recursive: true });
   const ctx = await browser.newContext(SIZES[size]);
+  await ctx.addInitScript(() => localStorage.clear()); // every scene starts as a first visit: hints not yet seen, no saved campaign
   for (const sc of SCENES) {
     const page = await ctx.newPage();
     page.on('pageerror', (e) => { errors++; console.error(`PAGE ERROR [${size} ${sc.name}]`, e.message); });
