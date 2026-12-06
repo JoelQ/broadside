@@ -276,7 +276,7 @@ function battleHud() {
   $('bBow').classList.toggle('hidden', !G.player.bat.bow); $('bStern').classList.toggle('hidden', !G.player.bat.stern);
   const oared = !!G.player.spec.oars; $('tbUp').textContent = oared ? 'Oars +' : 'Sail +'; $('tbDn').textContent = oared ? 'Oars −' : 'Sail −';
   $('bPort').classList.toggle('hidden', !G.player.bat.port); $('bStbd').classList.toggle('hidden', !G.player.bat.stbd);
-  $('oars').classList.toggle('hidden', !G.player.spec.oars); $('rig').classList.toggle('hidden', oared); $('sailBars').classList.toggle('hidden', oared); $('oarDial').classList.toggle('hidden', !oared); $('pSailRow').classList.toggle('hidden', oared); $('tbOar').classList.toggle('hidden', !oared); // an oared ship has no canvas to watch
+  $('oars').classList.toggle('hidden', !G.player.spec.oars); $('sailBars').classList.toggle('hidden', oared); $('oarDial').classList.toggle('hidden', !oared); $('pSailRow').classList.toggle('hidden', oared); $('tbOar').classList.toggle('hidden', !oared); // an oared ship has no canvas to watch
 }
 function target(e, range) {
   BOARD_RANGE = range;
@@ -496,29 +496,26 @@ function updateHUD(dt) {
   $('pos').textContent = p.aground > 0 ? 'Aground!' : pos === 'In irons' && world.wind.str > 0.3 && !p.spec.oars ? 'In irons!' : '';
   $('windName').textContent = wn === 'Breeze' ? '' : wn;
   if (!p.spec.oars) { // the rig (RIG in ship.js): her load now, spiking with gusts, against the break line that fatigue brings down
-    const FULL = 2.2, k = p.strain, sw = $('strain');
+    const FULL = 2.2, k = p.strain;
     G.loadShown = (G.loadShown ?? p.load) + (p.load - (G.loadShown ?? p.load)) * Math.min(1, dt * 14); // eased a touch, so it does not flicker
-    sw.style.width = Math.min(100, (G.loadShown / FULL) * 100) + '%'; sw.className = k > 0.6 ? 'bad pulse' : p.load > 1 ? 'warn' : '';
+    if ((p.carried || 0) !== (p.rigSeen || 0)) { if (p.carried > (p.rigSeen || 0)) G.rigLostT = 4; p.rigSeen = p.carried; }
+    G.rigLostT = (G.rigLostT || 0) - dt;
     // a gust reaching her: the wind rising in the rigging
     const gust = world.gustAt ? world.gustAt(p.pos.x, p.pos.z) : 0;
     if (gust > 0.02 && !G.inGust) { G.inGust = true; sfx.gust(Math.min(1.4, gust * 5 * Math.max(0.6, p.load))); } else if (gust < 0.005) G.inGust = false;
-    $('breakLine').style.left = Math.min(100, (p.line / FULL) * 100) + '%'; $('bearsLine').style.left = (1 / FULL) * 100 + '%';
-    // the same gauge floating under your ship, where you are looking, whenever the rig is pressed
+    // the gauge floats under your ship, where you are looking, whenever the rig is pressed
     const tagOn = battle && (p.load > 0.85 || G.rigLostT > 0 || p.wreckT > 0 || p.line < 2.05), rt = $('rigTag');
     rt.classList.toggle('on', tagOn);
     if (tagOn) {
       const q = project(_m.set(p.pos.x, 0, p.pos.z)); // just under her hull: clear of the toasts above and the guns below
       rt.style.transform = `translate(-50%,0) translate(${q.x}px,${q.y + 22}px)`;
       const fi = rt.querySelector('i');
-      fi.style.width = Math.min(100, (G.loadShown / FULL) * 100) + '%'; fi.className = sw.className;
+      fi.style.width = (G.rigLostT > 0 ? 100 : Math.min(100, (G.loadShown / FULL) * 100)) + '%';
+      fi.className = G.rigLostT > 0 ? 'bad flash' : k > 0.6 ? 'bad pulse' : p.load > 1 ? 'warn' : '';
       rt.querySelector('.brk').style.left = Math.min(100, (p.line / FULL) * 100) + '%';
       rt.querySelector('.h').textContent = G.rigLostT > 0 ? 'Dismasted!' : p.wreckT > 0 ? 'Cutting the wreck away' : k > 0.6 ? 'About to go — ease sail (S)' : p.load > 1 ? 'Overloaded: the red line creeps in' : 'Pressed';
       rt.classList.toggle('bad', G.rigLostT > 0 || k > 0.6);
     }
-    if ((p.carried || 0) !== (p.rigSeen || 0)) { if (p.carried > (p.rigSeen || 0)) G.rigLostT = 4; p.rigSeen = p.carried; }
-    G.rigLostT = (G.rigLostT || 0) - dt;
-    if (G.rigLostT > 0) { sw.style.width = '100%'; sw.className = 'bad flash'; }
-    $('rigName').textContent = 'Rig: ' + (G.rigLostT > 0 ? 'dismasted!' : p.wreckT > 0 ? 'wreck alongside' : k > 0.6 ? 'breaking!' : p.load > 1 ? 'overloaded' : p.load > 0.85 ? 'pressed' : 'easy');
     // tension: the creaks come faster and the timbers groan as she nears breaking
     if (k > 0.25 && (G.creakT = (G.creakT || 0) - dt) <= 0) { sfx.creak(); if (k > 0.55) sfx.groan(k); G.creakT = 1.4 - k * 1.15; }
   }
@@ -566,15 +563,6 @@ function drawRadar(p, e) {
   const pt = (wx, wz) => { const dx = wx - p.pos.x, dz = wz - p.pos.z, s = Math.sin(p.heading), co = Math.cos(p.heading); return [-(dx * co - dz * s) * k, -(dx * s + dz * co) * k]; };
   const up = wrap(world.wind.dir + Math.PI - p.heading), sa = -Math.PI / 2 - up;
   if (!p.spec.oars) { x.fillStyle = 'rgba(220,80,60,.2)'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, sa - noGoHalf(p.spec), sa + noGoHalf(p.spec)); x.fill(); } // the wind has no eye for a galley
-  { // gusts: dark bands sweeping down the wind, leading edge drawn hard
-    const sx = Math.sin(world.wind.dir), sz = Math.cos(world.wind.dir), lat = p.pos.x * sz - p.pos.z * sx, len = gustLen();
-    for (const q of world.gusts || []) {
-      const ends = (a) => [pt(sx * a + sz * (lat - 700), sz * a - sx * (lat - 700)), pt(sx * a + sz * (lat + 700), sz * a - sx * (lat + 700))];
-      const [f0, f1] = ends(q.d), [b0, b1] = ends(q.d - len);
-      x.fillStyle = `rgba(0,8,16,${Math.min(0.6, 0.2 + q.amp * 1.5)})`; x.beginPath(); x.moveTo(...f0); x.lineTo(...f1); x.lineTo(...b1); x.lineTo(...b0); x.fill();
-      x.strokeStyle = 'rgba(190,225,255,.55)'; x.lineWidth = 2; x.beginPath(); x.moveTo(...f0); x.lineTo(...f1); x.stroke();
-    }
-  }
   x.fillStyle = 'rgba(143,224,207,.35)';
   for (const sh of world.shoals) { x.beginPath(); const P = sh.shape.pts; for (let i = 0; i < P.length; i += 2) { const [ix, iy] = pt(P[i][0], P[i][1]); if (i) x.lineTo(ix, iy); else x.moveTo(ix, iy); } x.closePath(); x.fill(); }
   x.fillStyle = '#8c8266';

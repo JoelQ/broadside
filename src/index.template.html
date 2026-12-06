@@ -188,7 +188,7 @@ body.touch #coach{bottom:auto;top:130px;font-size:14px}
 .pip .h{width:46px;height:4px;background:rgba(0,0,0,.5);margin:1px auto 0;border-radius:2px;overflow:hidden} .pip .h i{display:block;height:100%;background:#ff6a5a}
 .pip.friend{color:#a9d2ff} .pip.friend .h i{background:#7ab8ff} .pip.foe{color:#ffb4aa} .pip.out{color:#aaa;opacity:.7} .pip.out .h i{background:#888}
 #windName{font-size:12px;opacity:.85} #windName.bad{color:#ff9a8a;opacity:1}
-#rig{font-size:12px;margin-top:3px;white-space:nowrap} #rig .t{position:relative;height:7px;background:linear-gradient(90deg,rgba(0,0,0,.5) 45.45%,rgba(170,80,40,.5) 45.45%);border-radius:3px;margin-top:2px} #rig .t u{position:absolute;top:-3px;width:2px;height:13px;margin-left:-1px;background:rgba(255,255,255,.35)} #rig .t #breakLine{width:3px;background:#ff5a4a;box-shadow:0 0 4px #ff5a4a;transition:left .3s} #sailBars i.gone{opacity:.12} #rig .t i{display:block;height:100%;background:#cfd8c8;border-radius:3px} #rig .t i.pulse{animation:clockpulse .5s ease-in-out infinite} #rig .t i.warn{background:#e0b050} #rig .t i.bad{background:#ff6a5a} #rig .t i.flash{animation:clockpulse .4s ease-in-out infinite}
+#sailBars i.gone{opacity:.12}
 #oars{font-size:12px;margin-top:3px;pointer-events:auto;cursor:pointer} #oars .t{height:5px;background:rgba(0,0,0,.5);border-radius:3px;overflow:hidden;margin-top:2px} #oars .t i{display:block;height:100%;background:#8fd0ff}
 #screen.dim{background:rgba(5,10,18,.8);overflow-y:auto;align-items:flex-start;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .story{max-width:660px;margin:auto;text-align:left;font-size:17px;line-height:1.45;text-shadow:0 1px 3px #000;padding:10px 4px}
@@ -303,7 +303,6 @@ body.touch #coach{bottom:auto;top:130px;font-size:14px}
       <div id="sailName">Full sail</div>
       <div id="pos" class="bad"></div>
       <div id="windName"></div>
-      <div id="rig" title="Load on the rig now. Past the tick it is overloaded and the red break line creeps down; a gust that reaches the line takes a mast."><span id="rigName"></span><div class="t"><i id="strain"></i><u id="bearsLine"></u><u id="breakLine"></u></div></div>
       <div id="oars" class="hidden"><span id="oarName"></span><div class="t"><i id="stam"></i></div></div>
     </div>
   </div>
