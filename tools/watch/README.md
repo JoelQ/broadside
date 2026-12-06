@@ -1,6 +1,6 @@
 # Watching the game over time
 
-For what a single screenshot can't show: things that play out over seconds.
+Two tools for what a single screenshot can't show: things that play out over seconds.
 
 ## The watch tool
 
@@ -27,3 +27,20 @@ Every frame's HUD is checked against the rules (`agree.js`): the panels' numbers
 `--selftest` films the broadside with her panel misnamed and a marker for a ship that isn't there, and fails unless both are found. CI runs it, then films the broadside, trouble, galley and melee moments (the `watch` artifact).
 
 `look.js` runs in the page: `look()` reads one frame, `listen()` notes messages, screens and sounds, `play(n)` steps and keeps the last few steps' numbers.
+
+## The truth checks
+
+```bash
+node tools/watch/truth.mjs               # every leg, every route in tools/balance/legs.mjs, in about 25 s
+node tools/watch/truth.mjs m3 --hull galley
+node tools/watch/truth.mjs --selftest    # plants a timer that never ends and a stranger in the objective
+```
+
+Plays every campaign leg by each of its routes, headless in Node (no build), and checks once a second what the game tells the player. It fails when:
+
+- a timer is still up after its event was due;
+- a timer has no words, or its bar is not a number;
+- the objective or the timer names a ship that is not in this fight;
+- the target stays on a ship that is out of the fight while others still fight.
+
+It runs in CI with the map checks.

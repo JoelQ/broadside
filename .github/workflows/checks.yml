@@ -31,6 +31,12 @@ jobs:
           set -o pipefail
           npm run --silent map -- --quiet | tee map.txt
           { echo '### Map checks'; echo '```'; cat map.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Truth checks (what the objective, timers and target say, on every leg)
+        run: |
+          set -o pipefail
+          node tools/watch/truth.mjs --selftest
+          node tools/watch/truth.mjs 2>&1 | tee truth.txt
+          { echo '### Truth checks'; echo '```'; grep -E '^WRONG|not true' truth.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: maps, path: out/maps }
