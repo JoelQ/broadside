@@ -31,6 +31,12 @@ jobs:
           set -o pipefail
           npm run --silent map -- --quiet | tee map.txt
           { echo '### Map checks'; echo '```'; cat map.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Truth checks (what the objective, timers and target say, on every leg)
+        run: |
+          set -o pipefail
+          node tools/watch/truth.mjs --selftest
+          node tools/watch/truth.mjs 2>&1 | tee truth.txt
+          { echo '### Truth checks'; echo '```'; grep -E '^WRONG|not true' truth.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: maps, path: out/maps }
@@ -69,6 +75,13 @@ jobs:
           set -o pipefail
           node tools/ui/check.mjs --selftest 2>&1 | tee ui.txt
           node tools/ui/check.mjs 2>&1 | tee -a ui.txt
+      - name: Watch a few fight moments (HUD checked against the rules, frame by frame)
+        if: always()
+        run: |
+          set -o pipefail
+          node tools/watch/watch.mjs --selftest --for 2
+          for m in broadside trouble galley melee; do node tools/watch/watch.mjs $m --for 6 2>&1 | tee -a watch.txt; done
+          { echo '### Watch'; echo '```'; cat watch.txt; grep -h WRONG out/watch/*/timeline.txt | grep -v selftest || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Report
         if: always()
         run: |
@@ -82,6 +95,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screen, path: out/ui }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: watch, path: out/watch }
 
   balance:
     runs-on: ubuntu-latest
