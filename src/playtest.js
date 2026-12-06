@@ -38,6 +38,8 @@ function defaults() {
   }
   return { side: 'venice', at: 'm1:0', hulls: ['brig'], sail: 'brig', fit: false, officers: [], gold: 2000, stock: { chain: 8, grape: 8, fire: 5 } };
 }
+// the wind's strength for the fight, over whatever the leg sets (null: as the leg has it)
+const WINDS = [[null, 'As the leg has it'], [0.5, 'Light airs (0.5)'], [1, 'Working breeze (1)'], [1.3, 'Fresh (1.3)'], [1.6, 'Hard blow (1.6)'], [2, 'Storm (2)']];
 let form = null;
 
 function render() {
@@ -56,6 +58,7 @@ function render() {
       <span>Sail in</span><div><select data-pt="sail">${sail}</select> <label class="pt-chk"><input type="checkbox" data-pt="fit" ${f.fit ? 'checked' : ''}> every ship fully fitted</label></div>
       <span>Officers</span><div>${offs} <button class="btn sm" data-act="pt:offstage">As earned by then</button></div>
       <span>Gold</span><div>${num('gold', f.gold)}</div>
+      <span>Wind</span><div><select data-pt="wind">${WINDS.map(([v, l]) => `<option value="${v}" ${v === (G.ptWind ?? null) ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Stronger wind: more pressure on the rig at each sail setting, and harder gusts.</small></div>
       <span>Shot</span><div>chain ${num('chain', f.stock.chain)} grape ${num('grape', f.stock.grape)} heated ${num('fire', f.stock.fire)}</div>
     </div>
     <div class="rowc"><button class="btn big" data-act="pt:fight">Jump into the fight</button><button class="btn" data-act="pt:brief">To the briefing</button><button class="btn" data-act="pt:port">To port</button></div>
@@ -73,6 +76,7 @@ function onChange(e) {
   else if (k === 'at') form.at = el.value;
   else if (k === 'sail') form.sail = el.value;
   else if (k === 'fit') form.fit = el.checked;
+  else if (k === 'wind') G.ptWind = el.value === 'null' ? null : +el.value;
   else if (k === 'gold') form.gold = Math.max(0, +el.value || 0);
   else if (k === 'chain' || k === 'grape' || k === 'fire') form.stock[k] = Math.max(0, +el.value || 0);
   else if (k === 'hull') {
@@ -115,7 +119,7 @@ function start(to) {
 // HUD's buttons are recorded as their keys). tools/balance/replay-play.mjs plays a recording again with nothing
 // drawn, exactly, so a fight a person played can be measured like the harness's own (fight story, dials, a
 // different build). Copy one from the pause menu or the playtest panel.
-let rec = null, recShown = false;
+let rec = null, recShown = false, windSet = null;
 const recOn = () => { try { return localStorage.getItem('broadside.record') === '1'; } catch { return false; } };
 function setRecOn(on) {
   try { localStorage.setItem('broadside.record', on ? '1' : '0'); } catch { /* no storage: it stays off */ }
@@ -225,6 +229,7 @@ export const PT = {
   input(k) { if (rec && !G.paused && (G.state === 'battle' || G.state === 'boarding')) rec.keys.push([rec.dt.length, k]); },
   // called every frame by the game loop
   tick() {
+    if (G.ptWind != null && G.sc && G.sc !== windSet) { windSet = G.sc; E.world.setWind(undefined, G.ptWind, true); }
     const on = !!rec && inFight();
     if (on !== recShown) { recShown = on; $('ptRec').classList.toggle('on', on); }
     if (G.ptGod && G.player && inFight()) { const p = G.player; p.hull = Math.max(p.hull, p.hullMax * 0.5); p.sails = Math.max(p.sails, p.sailsMax * 0.5); p.crew = Math.max(p.crew, p.crewMax * 0.5); p.sinking = 0; }

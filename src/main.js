@@ -11,7 +11,9 @@ const { renderer, scene, camera, frame } = G.view;
 const tick = (dt) => { G.api.update(dt); frame(dt); };
 let last = performance.now();
 function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const real = Math.min(0.05, (now - last) / 1000); last = now;
+  const dt = G.slowT > 0 ? real * 0.3 : real; // a big moment (a mast going) plays slow
+  if (G.slowT > 0) G.slowT -= real;
   if (!G.paused) tick(dt);
   if (__PLAYTEST__) for (let i = 1; i < G.ptSpeed && !G.paused; i++) tick(dt); // playtest: time runs faster
   renderer.render(scene, camera);
