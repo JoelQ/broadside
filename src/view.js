@@ -10,6 +10,7 @@ import { buildHarbor, rowboat, barrel, crate } from './harbor.js';
 import { HOMES } from './homes.js';
 import { CAMP } from './campaign.js';
 import { PT } from './playtest.js';
+import { HUD } from './hud.js';
 import { portrait, speakerOf, captainFace } from './portraits.js';
 import { dialogShown, dialogOpen, dialogLast, dialogAct } from './dialog.js';
 import { works, wall, tower, town, minaret, dome, campanile, mole, lantern, arsenal, yard, lighters, bastion, smoke, blaze, palazzo, basilica, careened, tents } from './works.js';
@@ -109,12 +110,13 @@ boardRing.visible = false; scene.add(boardRing);
 
 // ---------- toasts and floating numbers ----------
 function toast(text, cls = '', ms = 2600) {
-  const box = $('toasts'), el = document.createElement('div');
+  const el = document.createElement('div');
   el.className = 'toast ' + cls; el.textContent = text;
   const who = speakerOf(text); // a line someone says gets their face beside it
   if (who) { el.classList.add('said'); el.insertAdjacentHTML('afterbegin', `<span class="face">${portrait(who, { small: true })}</span>`); }
-  box.appendChild(el);
-  while (box.children.length > 3) box.firstChild.remove();
+  const to = HUD.box(el, cls); // the HUD sorts messages by kind (hud.js)
+  to.appendChild(el);
+  while (to.children.length > (+to.dataset.max || 3)) to.firstChild.remove();
   setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 600); }, ms);
 }
 const camVol = (p) => clamp(1 - camera.position.distanceTo(p) / 800, 0, 1) ** 2;
@@ -355,7 +357,7 @@ function setMode(m) { // which layer of interface is up: battle, melee, port, or
   $('port').classList.toggle('hidden', m !== 'port');
   $('bars').classList.remove('on');
   if (m === 'melee' && G.bd) { $('mPN').textContent = G.player.spec.name; $('mEN').textContent = G.bd.foe.spec.name; }
-  if (m !== 'battle' && m !== 'melee') { $('pStatus').textContent = ''; $('toasts').innerHTML = ''; }
+  if (m !== 'battle' && m !== 'melee') { $('pStatus').textContent = ''; for (const id of ['toasts', 'labSay', 'labAlert']) if ($(id)) $(id).innerHTML = ''; }
   if (m !== 'battle') { $('coach').classList.add('hidden'); $('tag').classList.add('hidden'); $('boardGo').classList.add('hidden'); }
 }
 function buildAmmoBar() {
@@ -556,6 +558,7 @@ function updateMelee() {
 }
 function drawRadar(p, e) {
   const x = rctx, S = 300, c = S / 2, R = 138, range = 520, k = R / range;
+  const big = G.radarBig || 1; // marks drawn larger when the chart is shown small (the porthole chart, hud.js)
   x.clearRect(0, 0, S, S);
   x.save(); x.translate(c, c);
   x.fillStyle = 'rgba(12,34,52,.85)'; x.beginPath(); x.arc(0, 0, R, 0, 7); x.fill();
@@ -587,17 +590,17 @@ function drawRadar(p, e) {
     if (d > R - 8) { if (o !== e) continue; ex *= (R - 8) / d; ey *= (R - 8) / d; }
     x.save(); x.translate(ex, ey); x.rotate(-(o.heading - p.heading));
     x.fillStyle = !o.active ? '#8a8a8a' : o.side === p.side ? '#7ab8ff' : '#ff5b4a';
-    const q = o === e ? 1 : 0.72;
+    const q = (o === e ? 1 : 0.72) * big;
     if (o.spec.fixed) x.fillRect(-7 * q, -7 * q, 14 * q, 14 * q);
     else { x.beginPath(); x.moveTo(0, -11 * q); x.lineTo(6 * q, 8 * q); x.lineTo(-6 * q, 8 * q); x.fill(); }
-    if (o === e) { x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.arc(0, 0, 14, 0, 7); x.stroke(); }
+    if (o === e) { x.strokeStyle = '#fff'; x.lineWidth = 1.5 * big; x.beginPath(); x.arc(0, 0, 14 * big, 0, 7); x.stroke(); }
     x.restore();
   }
   x.restore();
-  x.fillStyle = '#f3ead2'; x.beginPath(); x.moveTo(0, -13); x.lineTo(7, 10); x.lineTo(0, 6); x.lineTo(-7, 10); x.fill();
-  x.strokeStyle = 'rgba(201,162,74,.9)'; x.lineWidth = 3; x.beginPath(); x.arc(0, 0, R, 0, 7); x.stroke();
+  x.fillStyle = '#f3ead2'; x.beginPath(); x.moveTo(0, -13 * big); x.lineTo(7 * big, 10 * big); x.lineTo(0, 6 * big); x.lineTo(-7 * big, 10 * big); x.fill();
+  x.strokeStyle = 'rgba(201,162,74,.9)'; x.lineWidth = 3 * big; x.beginPath(); x.arc(0, 0, R, 0, 7); x.stroke();
   x.rotate(-wrap(world.wind.dir - p.heading));
-  x.fillStyle = '#8fd0ff'; x.beginPath(); x.moveTo(0, R - 30); x.lineTo(9, R - 6); x.lineTo(0, R - 12); x.lineTo(-9, R - 6); x.fill();
+  x.fillStyle = '#8fd0ff'; x.beginPath(); x.moveTo(0, R - 30 * big); x.lineTo(9 * big, R - 6); x.lineTo(0, R - 12 * big); x.lineTo(-9 * big, R - 6); x.fill();
   x.fillRect(-1.5, R - 12, 3, 12);
   x.restore();
 }
@@ -848,7 +851,7 @@ function frame(dt) {
   worldView.update(dt, camera.position);
   worldView.updateStreaks(dt, home ? harbor.focus : p.pos);
   worldView.updateFeatures(dt, home ? harbor.focus : p.pos);
-  if (now === 'battle' || now === 'boarding' || now === 'ending') updateHUD(dt);
+  if (now === 'battle' || now === 'boarding' || now === 'ending') { updateHUD(dt); HUD.frame(hudTick, dt); }
   else { for (const s of G.ships) if (s.arcs) s.arcs.grp.visible = false; windRing.visible = boardRing.visible = false; $('rigTag').classList.remove('on'); if ($('pips').firstChild) updatePips(p, false); }
   if (now === 'boarding') updateMelee();
   if (now === 'port') updatePortUI();
@@ -867,6 +870,7 @@ export const VIEW = {
     worldView = new WorldView(scene, world);
     keys = A.keys;
     G.view = { renderer, scene, camera, world: worldView, frame, views };
+    document.head.insertAdjacentHTML('beforeend', `<style>${HUD.css}</style>`); HUD.install(g, project);
   },
   toast, floater, addShip, dropShip, showShip, addBall, dropBall, target, zones, coach, ammoTip,
   works: scenery,

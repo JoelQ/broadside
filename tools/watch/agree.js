@@ -6,13 +6,24 @@ export function agree(f) {
   // a panel number is right if it matches the rules at any of the last few steps (it is redrawn every fourth)
   const near = (a, b, max, who, k) => a == null || b == null || Math.abs(a - b) <= 1 || (f.recent || []).some((n) => n[who] && Math.abs(n[who][k] - a) <= 1);
   const secs = (s) => { const m = s && s.match(/(\d+):(\d\d)$/); return m ? +m[1] * 60 + +m[2] : null; };
-  if (hud.me && r.me) {
+  if (hud.me && r.me && hud.me.hull !== undefined) {
     if (!near(hud.me.hull, r.me.hull, r.me.hullMax, 'me', 0)) wrong.push(`your hull shows ${hud.me.hull}, the rules have ${r.me.hull}`);
     if (!near(hud.me.crew, r.me.crew, r.me.crewMax, 'me', 2)) wrong.push(`your crew shows ${hud.me.crew}, the rules have ${r.me.crew}`);
     if (hud.me.sails != null && !near(hud.me.sails, r.me.sails, r.me.sailsMax, 'me', 1)) wrong.push(`your sails show ${hud.me.sails}, the rules have ${r.me.sails}`);
   }
+  // the band's bars: a fill is right if it matches the rules' share at any of the last few steps
+  const share = (a, who, k, max) => a == null || max == null || (f.recent || []).concat([{ [who]: [r[who].hull, r[who].sails, r[who].crew] }]).some((n) => n[who] && Math.abs(n[who][k] / max - a) <= 0.03);
+  if (hud.me && r.me && hud.me.hullR !== undefined) {
+    if (!share(hud.me.hullR, 'me', 0, r.me.hullMax)) wrong.push(`your hull bar shows ${Math.round(hud.me.hullR * 100)}%, the rules have ${r.me.hull} of ${r.me.hullMax}`);
+    if (!share(hud.me.crewR, 'me', 2, r.me.crewMax)) wrong.push(`your crew bar shows ${Math.round(hud.me.crewR * 100)}%, the rules have ${r.me.crew} of ${r.me.crewMax}`);
+  }
+  if (hud.foe && r.foe && hud.foe.hullR !== undefined) {
+    if (hud.foe.name !== r.foe.name) wrong.push(`the band names ${hud.foe.name}, the target is ${r.foe.name}`);
+    if (!r.foe.fort && !share(hud.foe.hullR, 'foe', 0, r.foe.hullMax)) wrong.push(`her hull bar shows ${Math.round(hud.foe.hullR * 100)}%, the rules have ${r.foe.hull} of ${r.foe.hullMax}`);
+    if (!share(hud.foe.crewR, 'foe', 2, r.foe.crewMax)) wrong.push(`her crew bar shows ${Math.round(hud.foe.crewR * 100)}%, the rules have ${r.foe.crew} of ${r.foe.crewMax}`);
+  }
   if (hud.kn != null && r.me && Math.abs(hud.kn - r.me.kn) > 0.6) wrong.push(`speed shows ${hud.kn} kn, the rules have ${r.me.kn}`);
-  if (hud.foe && r.foe) {
+  if (hud.foe && r.foe && hud.foe.hull !== undefined) {
     if (hud.foe.name !== r.foe.name) wrong.push(`her panel names ${hud.foe.name}, the target is ${r.foe.name}`);
     if (!r.foe.fort && !near(hud.foe.hull, r.foe.hull, r.foe.hullMax, 'foe', 0)) wrong.push(`her hull shows ${hud.foe.hull}, the rules have ${r.foe.hull}`);
     if (!near(hud.foe.crew, r.foe.crew, r.foe.crewMax, 'foe', 2)) wrong.push(`her crew shows ${hud.foe.crew}, the rules have ${r.foe.crew}`);

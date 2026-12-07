@@ -59,9 +59,9 @@ if (SELFTEST) SCENES.splice(0, SCENES.length, { name: 'selftest', run: async (pa
   await fight({ ...MOMENTS.broadside, says: [] })(page);
   await page.evaluate(() => {
     const css = document.createElement('style');
-    css.textContent = '#ePanel{left:60px!important;right:auto!important} #eOarRow{display:grid!important}'; // over your panel; Oars on a brig
+    css.textContent = '#objective{top:0!important} #melee.hidden{display:block!important}'; // the orders over the band; the melee strip outside a boarding
     document.head.appendChild(css);
-    document.getElementById('eName').textContent = 'A name far too long to fit in its panel, however wide';
+    G.enemy.name = 'A name far too long to fit in its panel, however wide';
     const lid = Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;pointer-events:auto;z-index:99' }); // a sheet over every control
     document.body.appendChild(lid);
     const step = G.step; let n = 0; G.step = (...a) => { document.getElementById('guns').style.paddingTop = (n++ % 2) * 20 + 'px'; return step(...a); }; // the guns panel jumping
