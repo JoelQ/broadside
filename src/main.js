@@ -16,6 +16,7 @@ function loop(now) {
   if (G.slowT > 0) G.slowT -= real;
   if (!G.paused) tick(dt);
   if (__PLAYTEST__) for (let i = 1; i < G.ptSpeed && !G.paused; i++) tick(dt); // playtest: time runs faster
+  if (__PLAYTEST__) PT.tick(); // playtest tools, paused or not (the recorder's clock and log keep going)
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }

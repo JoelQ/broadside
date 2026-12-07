@@ -110,6 +110,7 @@ boardRing.visible = false; scene.add(boardRing);
 
 // ---------- toasts and floating numbers ----------
 function toast(text, cls = '', ms = 2600) {
+  if (__PLAYTEST__) PT.saw(text); // the session log (playtest builds)
   const el = document.createElement('div');
   el.className = 'toast ' + cls; el.textContent = text;
   const who = speakerOf(text); // a line someone says gets their face beside it
@@ -740,6 +741,7 @@ function tap(k) {
 function act(a) {
   if (a === 'upright') { sfx.init(); sfx.ui(); return document.body.classList.add('upright'); }
   if (PHONE && (a === 'camp:new' || a === 'camp:continue' || a === 'skirmish')) toggleFull(true); // a phone plays full screen, on its side
+  if (__PLAYTEST__) PT.acted(a); // the session log (playtest builds)
   if (__PLAYTEST__ && a.startsWith('pt:')) { sfx.init(); sfx.ui(); return PT.act(a.slice(3)); }
   A.act(a);
 }
@@ -856,7 +858,6 @@ function frame(dt) {
   if (now === 'boarding') updateMelee();
   if (now === 'port') updatePortUI();
   updateFloaters(dt);
-  if (__PLAYTEST__) PT.tick();
 }
 
 const foesOf = (s) => A.foesOf(s), sep = (a, b) => A.sep(a, b), relSpeed = (a, b) => A.relSpeed(a, b), inArc = (...a) => A.inArc(...a);
