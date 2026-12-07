@@ -1,6 +1,6 @@
-# Checks every pull request: the maps, the whole campaign, screenshots, and what the change does to balance.
-# Results are in each job's summary and its artifacts. Map errors, a page error or a campaign that can't
-# be finished fail the run; the balance job only reports.
+# Checks every pull request: the maps, the whole campaign, screenshots, the screen check, and what the change does to balance.
+# Results are in each job's summary and its artifacts. Map errors, a page error, a campaign that can't be
+# finished, a screenshot of the wrong scene or a new screen-check failure fail the run; the balance job only reports.
 name: Checks
 on:
   pull_request:
@@ -31,6 +31,12 @@ jobs:
           set -o pipefail
           npm run --silent map -- --quiet | tee map.txt
           { echo '### Map checks'; echo '```'; cat map.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Truth checks (what the objective, timers and target say, on every leg)
+        run: |
+          set -o pipefail
+          node tools/watch/truth.mjs --selftest
+          node tools/watch/truth.mjs 2>&1 | tee truth.txt
+          { echo '### Truth checks'; echo '```'; grep -E '^WRONG|not true' truth.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: maps, path: out/maps }
@@ -51,6 +57,47 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: out/shots }
+
+  # the screen check (tools/ui): every scene measured at desktop and phone sizes. Fails on anything new that is wrong
+  # on screen (overlapping or covered HUD, cut-off text, panels jumping, stats that don't apply); tools/ui/known.json
+  # holds what was wrong already.
+  screen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Screen check
+        run: |
+          set -o pipefail
+          node tools/ui/check.mjs --selftest 2>&1 | tee ui.txt
+          node tools/ui/check.mjs 2>&1 | tee -a ui.txt
+      - name: Watch a few fight moments (HUD checked against the rules, frame by frame)
+        if: always()
+        run: |
+          set -o pipefail
+          node tools/watch/watch.mjs --selftest --for 2
+          for m in broadside trouble galley melee; do node tools/watch/watch.mjs $m --for 6 2>&1 | tee -a watch.txt; done
+          { echo '### Watch'; echo '```'; cat watch.txt; grep -h WRONG out/watch/*/timeline.txt | grep -v selftest || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Report
+        if: always()
+        run: |
+          {
+            echo '### Screen check'
+            echo '```'
+            grep -E '^(NEW|GONE|PAGE ERROR|SELFTEST|selftest)|scenes x' ui.txt || cat ui.txt
+            echo '```'
+            echo 'Every finding is boxed on its picture in the `screen` artifact (index.html).'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screen, path: out/ui }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: watch, path: out/watch }
 
   balance:
     runs-on: ubuntu-latest

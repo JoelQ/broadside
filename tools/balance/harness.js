@@ -308,7 +308,7 @@
     return { o, t: Math.round(t), hull: +P.hullR.toFixed(2), crew: +P.crewR.toFixed(2) };
   }
   window.H = {
-    applyDials, restoreDials, bot: routeBot, // bot: a scripted captain for G.bot (tools/shots/fight.mjs)
+    applyDials, restoreDials, bot: routeBot, // bot: a scripted captain for G.bot (screenshots, the watch tool)
     // a whole mission, leg after leg, with damage carried and the watches spent where they are needed most:
     // { side, mission, hull, fit, routes: { [leg title]: steps }, maxT }
     cruise(cfg) {
@@ -336,11 +336,12 @@
       return { seed: st.seed, o, win: o === 'won', t: legs.reduce((a, l) => a + l.t, 0), hull: legs[legs.length - 1].hull, crew: legs[legs.length - 1].crew, legs, aground: 0, boarded: 0, foes: legs.map((l) => `${l.title}:${l.o}@${l.hull}`).join(' > '), pos: '' };
     },
     // one campaign leg: { side, mission: 'm1', leg: 0 | pool key, hull, fit, officers, route: [steps], state: { hull, sails, crew }, stock, maxT }
-    // Sets up one leg of a mission and beats to quarters, without playing it (screenshots use this).
+    // Sets up one leg of a mission and beats to quarters, without playing it (screenshots use this). With cfg.draw the
+    // view builds the leg's scenery too (towns, forts ashore), as it does for a player; the harness's fights leave it out.
     setupLeg(cfg) {
       applyDials(cfg.dials);
       const C = G.CAMP;
-      G.paused = true; G.fast = true; G.mode = 'campaign';
+      G.paused = true; G.fast = !cfg.draw; G.mode = 'campaign';
       const st = (C.st = C.fresh());
       st.side = cfg.side || null; st.stage = C.order.indexOf(cfg.mission); st.officers = cfg.officers || ['pilot', 'carpenter', 'gunner', 'marines'].slice(0, Math.max(0, st.stage));
       st.stable = [{ id: 'h1', hull: cfg.hull, name: 'Test', fit: {} }]; st.seed = seedFor(cfg);

@@ -22,6 +22,10 @@ Nothing the rules decide may depend on what is drawn: smoke, sparks, the crew on
 `Math.random` or the view's own state. `npm test` checks that `game.js` loads no drawing code (`deps.mjs`) and
 that a leg plays the same twice on one seed.
 
+`tools.test.mjs` checks the fight tools keep their promises, so a harness change that quietly sets up the wrong
+fight fails here rather than in a conclusion drawn from it: a duel starts both ships fully manned and gives each the
+hull asked for, the hug captain gets inside grape range, and a duel plays the same twice on one seed.
+
 ## Using it
 
 ```js
