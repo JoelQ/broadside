@@ -304,13 +304,13 @@ export const PT = {
       .pt-grid>span{color:var(--brass);padding-top:3px} .pt-grid small{display:block;opacity:.7;font-size:12.5px;margin-top:3px}
       .pt-chk{display:inline-block;margin:0 14px 4px 0;white-space:nowrap;cursor:pointer} .pt select,.pt input[type=number]{font:15px var(--body);background:rgba(9,18,30,.85);color:var(--cream);border:1px solid var(--line);border-radius:4px;padding:3px 6px}
       .pt input[type=number]{width:70px;margin-right:10px} .pt select{max-width:100%}
-      #ptChips{position:fixed;left:272px;top:10px;z-index:50;display:flex;flex-direction:column;gap:5px;align-items:flex-start;pointer-events:none}
+      #ptChips{position:fixed;left:12px;bottom:12px;z-index:50;display:flex;flex-direction:column;gap:5px;align-items:flex-start;pointer-events:none}
       #ptBadge,#ptRec{font:12px var(--body);letter-spacing:1px;padding:3px 8px;border-radius:4px;border:0;pointer-events:auto}
       #ptBadge{background:rgba(184,55,43,.85);color:#fff;cursor:pointer}
       #ptRec{display:none;align-items:center;gap:6px;background:rgba(9,18,30,.85);color:#fff;box-shadow:inset 0 0 0 1.5px #e24032;font-weight:bold;cursor:default}
       #ptRec.on{display:inline-flex} #ptRec b{font-variant-numeric:tabular-nums}
       .ptTool{display:none;font:12px var(--body);padding:3px 8px;border-radius:4px;border:0;background:rgba(9,18,30,.85);color:#fff;cursor:pointer;pointer-events:auto}
-      .ptTool.on{display:inline-block} body:has(#screen .pt) .ptTool{display:none}
+      .ptTool.on{display:inline-block} body:has(#screen:not(.hidden) .pt) .ptTool{display:none}
       #ptMark{position:fixed;left:50%;top:34%;transform:translateX(-50%);z-index:60;padding:8px 18px;border-radius:6px;background:rgba(184,55,43,.92);color:#fff;font:bold 20px var(--body);letter-spacing:1px;pointer-events:none;opacity:0}
       #ptMark.on{animation:ptmark 2.2s ease-out}
       @keyframes ptmark{0%,70%{opacity:1}100%{opacity:0}}
@@ -319,7 +319,8 @@ export const PT = {
       #ptNote textarea{width:100%;height:120px;margin:8px 0;font:15px var(--body);background:rgba(0,0,0,.35);color:var(--cream);border:1px solid var(--line);border-radius:4px;padding:6px;box-sizing:border-box}
       #ptNote small{opacity:.7} #ptRec i{width:8px;height:8px;border-radius:50%;background:#e24032;animation:ptrec 1.2s ease-in-out infinite}
       @keyframes ptrec{50%{opacity:.25}}
-      @media (max-width:700px){.pt-grid{grid-template-columns:1fr}}`;
+      @media (max-width:700px){.pt-grid{grid-template-columns:1fr}}
+      @media (max-height:520px),(max-width:700px){#ptChips{bottom:auto;top:100px;left:100px}} /* phones: clear of the rudder, under the chart */`;
     document.head.appendChild(st);
     // a badge in the corner so no one mistakes this build for the real one; in port it opens the panel
     const b = document.createElement('button');
