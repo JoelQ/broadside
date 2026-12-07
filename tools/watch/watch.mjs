@@ -61,7 +61,7 @@ await page.waitForTimeout(400);
 await page.addScriptTag({ content: harness });
 await page.evaluate(sailIn, sc);
 await page.evaluate(listen);
-if (SELFTEST) await page.evaluate(() => { document.getElementById('eName').textContent = 'Nobody'; const p = document.createElement('div'); p.className = 'pip foe'; p.innerHTML = '<b>Ghost</b>'; p.style.cssText = 'transform:translate(300px,200px)'; document.getElementById('pips').appendChild(p); });
+if (SELFTEST) await page.evaluate(() => { document.getElementById('eName').textContent = 'Nobody'; const bn = document.querySelector('#labRail [data-t="her.name"]'); if (bn) { const d = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent'); d.set.call(bn, 'Nobody'); Object.defineProperty(bn, 'textContent', { get: () => d.get.call(bn), set() {} }); } /* the band names someone else, and keeps saying so */ const p = document.createElement('div'); p.className = 'pip foe'; p.innerHTML = '<b>Ghost</b>'; p.style.cssText = 'transform:translate(300px,200px)'; document.getElementById('pips').appendChild(p); });
 for (const s of sc.says || []) await page.evaluate((s) => G.api.toast(s[0], s[1], 60000), s);
 if (sc.then === 'pause') await page.evaluate(() => G.api.tap('p'));
 if (sc.then === 'won' || sc.then === 'lost') await page.evaluate((o) => G.api.endBattle(o), sc.then);

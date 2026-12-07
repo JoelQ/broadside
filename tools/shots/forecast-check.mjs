@@ -1,4 +1,4 @@
-// Does the HUD's gun forecast (hudlab.js forecast) call duels right? Plays one hull against another with round shot
+// Does the HUD's gun forecast (hud.js forecast) call duels right? Plays one hull against another with round shot
 // and no boarding, reads the forecast at the first tick, and counts how often its call matches who won.
 //   node tools/shots/forecast-check.mjs [seeds]
 import { createRequire } from 'module';
