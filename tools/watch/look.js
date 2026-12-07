@@ -4,14 +4,17 @@ export function look() {
   const $ = (s) => document.querySelector(s), shown = (el) => !!el && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getBoundingClientRect().width > 1;
   const tx = (s) => { const el = typeof s === 'string' ? $(s) : s; return shown(el) ? el.textContent.replace(/\s+/g, ' ').trim() : null; };
   const num = (s) => { const v = tx(s); return v == null || v === '' ? null : isNaN(+v) ? v : +v; };
+  // the band along the top (src/hud.js) draws bars, not numbers: each bar's fill, 0 to 1
+  const bar = (k) => { const el = $(`#labRail [data-w="${k}"]`); return shown(el) || (el && shown(el.parentElement)) ? parseFloat(el.style.width) / 100 : null; };
+  const band = (who) => (shown($('#labRail')) ? { name: tx(`#labRail [data-t="${who}.name"]`), hullR: bar(who + '.hull'), crewR: bar(who + '.crew') } : null);
   const hud = {
     objective: tx('#objText'), clock: tx('#clock') && tx('#clockText'),
-    me: shown($('#pPanel')) ? { name: tx('#pName'), hull: num('#pHullN'), sails: num('#pSailN'), crew: num('#pCrewN'), status: tx('#pStatus') } : null,
-    foe: shown($('#ePanel')) ? { name: tx('#eName'), hull: num('#eHullN'), sails: num('#eSailN'), crew: num('#eCrewN'), oars: tx('#eOarN'), status: tx('#eStatus') } : null,
+    me: shown($('#pPanel')) ? { name: tx('#pName'), hull: num('#pHullN'), sails: num('#pSailN'), crew: num('#pCrewN'), status: tx('#pStatus') } : band('me'),
+    foe: shown($('#ePanel')) ? { name: tx('#eName'), hull: num('#eHullN'), sails: num('#eSailN'), crew: num('#eCrewN'), oars: tx('#eOarN'), status: tx('#eStatus') } : band('her'),
     tag: tx('#tag .d'), board: tx('#tag .o') || null, boardGo: tx('#boardGo'),
-    kn: num('#knots'), sail: tx('#sailName'), pos: tx('#pos') || null, wind: tx('#windName') || null, ammo: tx('#ammo .slot.sel'),
+    kn: num('#knots') ?? num('#labRail .spd b'), sail: tx('#sailName'), pos: tx('#pos') || null, wind: tx('#windName') || null, ammo: tx('#ammo .slot.sel'),
     pips: [...document.querySelectorAll('#pips .pip')].filter(shown).map((p) => tx(p.firstChild)),
-    toasts: [...document.querySelectorAll('#toasts .toast')].filter(shown).map((t) => t.textContent.trim()),
+    toasts: [...document.querySelectorAll('#toasts .toast,#labSay .toast,#labAlert .toast')].filter(shown).map((t) => t.textContent.trim()),
     coach: tx('#coach'), melee: tx('#mState'), screen: tx('#screen') && tx('#screen').slice(0, 120),
   };
   const P = G.player, E = G.enemy, ck = G.sc && G.sc.clock && (G.state === 'battle') ? G.sc.clock() : null;
@@ -40,7 +43,7 @@ export function listen() {
   const watch = (sel, kind, opts = { childList: true }) => new MutationObserver((ms) => {
     for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.textContent.trim()) ev.push({ t: t(), kind, text: n.textContent.replace(/\s+/g, ' ').trim().slice(0, 160) });
   }).observe(document.querySelector(sel), opts);
-  watch('#toasts', 'message'); watch('#floaters', 'floater');
+  watch('#toasts', 'message'); for (const s of ['#labSay', '#labAlert']) if (document.querySelector(s)) watch(s, 'message'); watch('#floaters', 'floater');
   for (const [sel, kind] of [['#screen', 'screen'], ['#coach', 'coach']]) {
     let last = '';
     new MutationObserver(() => { const el = document.querySelector(sel), on = !el.classList.contains('hidden'), txt = on ? el.textContent.replace(/\s+/g, ' ').trim().slice(0, 160) : ''; if (txt !== last) { last = txt; ev.push({ t: t(), kind, text: txt || '(closed)' }); } })

@@ -17,14 +17,14 @@ captain (the balance harness), then a second is drawn.
 
 Each scene is measured six times a moment apart (`measure.js`, run in the page). It **fails** on:
 
-- **overlap**: two HUD pieces drawn over each other (panels, the dial, guns, objective, coach, messages, touch buttons, port panels, a card);
+- **overlap**: two HUD pieces drawn over each other (the band along the top, what sits under your ship, guns, the shots round FIRE, objective, coach, messages, touch buttons, port panels, a card);
 - **off-screen**: a HUD piece or a control not wholly on the screen (in a story screen that scrolls, below the fold is fine);
 - **covered**: a control whose middle, tapped, lands on something else;
 - **clipped**: text cut off, or a box that scrolls sideways;
 - **spills**: text or a control sticking out of its panel;
 - **jumps**: a panel changing size by more than 6px between the six looks;
 - **wrong-stat**: a row or control that does not apply to the ship: Sails on a galley, Oars on a brig, a Hull row
-  on a fort, bow or stern guns she does not have, the melee strip outside a boarding.
+  on a fort (in the band too), bow or stern guns she does not have, the melee strip outside a boarding.
 
 It **warns** on taps under 40px on a phone, text under 11px, a ship's name, her marker or a shop's sign under a
 panel, and a story screen taller than the screen.
