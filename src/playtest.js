@@ -132,7 +132,12 @@ const recOn = () => { try { return localStorage.getItem('broadside.record') === 
 const now = () => (S ? Date.now() - S.t0 : 0);
 const clock = (ms) => { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}`; };
 function ev(type, data) { if (!S || !recOn()) return; S.events.push(data === undefined ? [now(), type] : [now(), type, data]); dirty = true; }
+// the session before this one stays in the browser as a backup, until the next new session
+const PKEY = 'broadside.session.prev', STALE = 30 * 60 * 1000;
+const lastAt = (x) => x.t0 + (x.events.length ? x.events[x.events.length - 1][0] : 0);
+const stale = () => !S || Date.now() - lastAt(S) > STALE; // half an hour with nothing logged: a new sitting
 function newSession() {
+  if (S && S.events.length > 2) { save(true); try { localStorage.setItem(PKEY, localStorage.getItem(SKEY)); } catch { /* no room: the old one goes */ } }
   S = { v: 2, build: BUILD, started: new Date().toISOString(), t0: Date.now(), screen: [innerWidth, innerHeight], agent: navigator.userAgent,
     shipCols: ['who', 'x', 'z', 'heading', 'speed', 'hull', 'sails', 'crew', 'fire', 'sailLevel', 'ammo', 'out'], events: [], fights: [], markers: 0, notes: 0 };
   seen = { state: null, paused: false, screen: '', sec: -1, clock: '' }; warned = false;
@@ -148,7 +153,7 @@ function save(force) {
 }
 function setRecOn(on) {
   try { localStorage.setItem('broadside.record', on ? '1' : '0'); } catch { /* no storage: it stays off */ }
-  if (on && !S) newSession();
+  if (on && stale()) newSession(); // a new sitting starts a new session, at 0:00:00
   else if (S) { S.events.push([now(), on ? 'recording on' : 'recording off']); save(true); }
   if (!on) rec = null; // turning it off mid-fight throws away what was taken down of that fight
 }
@@ -201,12 +206,12 @@ function copyRecording(i) {
   if (!r) return E.toast('No fight recorded yet', 'bad', 1500);
   navigator.clipboard.writeText(JSON.stringify(r)).then(() => E.toast(`Copied: ${r.title}, ${r.frames ?? r.dt.length} frames`, 'good', 2000), () => E.toast('The browser would not copy', 'bad', 2000));
 }
-function download() {
-  if (!S) return E.toast('Nothing recorded yet', 'bad', 1500);
-  save(true);
-  const d = new Date(S.started), pad = (x) => String(x).padStart(2, '0');
+function download(X = S) {
+  if (!X) return E.toast('Nothing recorded yet', 'bad', 1500);
+  if (X === S) save(true);
+  const d = new Date(X.started), pad = (x) => String(x).padStart(2, '0');
   const name = `broadside-session-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
-  const txt = JSON.stringify({ ...S, savedAt: new Date().toISOString(), length: clock(now()), inProgress: rec || undefined });
+  const txt = JSON.stringify(X === S ? { ...S, savedAt: new Date().toISOString(), length: clock(now()), inProgress: rec || undefined } : X);
   if (DL) return DL.save({ filename: name, data: txt }).then(() => { ev('downloaded'); E.toast(`Saved ${name}`, 'good', 2500); }, () => E.toast('Not saved: try again, or use Copy session', 'bad', 3000)); // shown as a claude.ai artifact: the viewer saves it
   const blob = new Blob([txt], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
@@ -252,10 +257,10 @@ const kb = (n) => (n < 0 ? 'more than the browser could keep' : n > 1e6 ? `${(n 
 function sessionRow() {
   if (!S) return '<small>No session yet: turning recording on starts one.</small>';
   return `<div>Session started ${new Date(S.started).toLocaleString()}, ${clock(now())} so far: ${S.fights.length} fights, ${S.markers} markers, ${S.notes} notes, ${S.events.length} log entries (${kb(savedLen)} in the browser)</div>
-    <div class="rowc" style="justify-content:flex-start;margin-top:6px"><button class="btn sm" data-act="pt:download">Download session</button><button class="btn sm" data-act="pt:copysession">Copy session</button><button class="btn sm" data-act="pt:note">Write a note</button><button class="btn sm" data-act="pt:newsession">${clearArmed ? 'Click again: this clears the log' : 'Start a new session'}</button></div>
+    <div class="rowc" style="justify-content:flex-start;margin-top:6px"><button class="btn sm" data-act="pt:download">Download session</button><button class="btn sm" data-act="pt:copysession">Copy session</button><button class="btn sm" data-act="pt:note">Write a note</button><button class="btn sm" data-act="pt:newsession">Start a new session</button>${prev() ? '<button class="btn sm" data-act="pt:downloadprev">Download the session before</button>' : ''}</div>
     ${framed && !DL ? '<small>This page is shown inside another page, which may block downloads and forget the log on a reload: use Copy session, or open the playtest file in its own browser tab.</small>' : ''}`;
 }
-let clearArmed = false;
+const prev = () => { try { return JSON.parse(localStorage.getItem(PKEY) || 'null'); } catch { return null; } };
 const recRows = () => fights().map((r, i) => [r, i]).reverse().slice(0, 8).map(([r, i]) => `<div>${i + 1}. ${r.title} · ${r.hull} · ${r.outcome} at ${r.t}s${r.tampered ? ' (playtest controls used)' : ''} <button class="btn sm" data-act="pt:copy:${i}">Copy</button></div>`).join('') || '<small>None yet.</small>';
 // the session log's hooks in the view: what is shown, said and pressed
 function screenShown(el) {
@@ -298,7 +303,7 @@ export const PT = {
     }, true);
     loadSession();
     try { if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { DL = d; }, () => {}); } catch { /* not in a viewer */ }
-    if (recOn()) { if (S) ev('page loaded'); else newSession(); } // a reload carries on the same session, and its clock
+    if (recOn()) { if (stale()) newSession(); else ev('page loaded'); } // a reload carries on the same session, and its clock
     const st = document.createElement('style');
     st.textContent = `.pt-grid{display:grid;grid-template-columns:110px 1fr;gap:10px 14px;align-items:start;font-size:15px;margin:6px 0 14px}
       .pt-grid>span{color:var(--brass);padding-top:3px} .pt-grid small{display:block;opacity:.7;font-size:12.5px;margin-top:3px}
@@ -399,7 +404,8 @@ export const PT = {
     if (a === 'notesave' || a === 'notecancel') return closeNote(a === 'notesave');
     if (a === 'download') return download();
     if (a === 'copysession') return copySession();
-    if (a === 'newsession') { if (!clearArmed) { clearArmed = true; setTimeout(() => { clearArmed = false; }, 4000); } else { clearArmed = false; newSession(); } return form ? render() : undefined; }
+    if (a === 'downloadprev') return download(prev());
+    if (a === 'newsession') { newSession(); E.toast('New session: the clock starts at 0:00:00 (the last one is kept, to download from the panel)', 'good', 3500); return form ? render() : undefined; }
     if (!inFight()) return;
     if (rec) rec.tampered = true;
     if (a === 'win') resumeThen(() => { if (G.state === 'boarding') E.cutGrapples(); E.endBattle('won'); });
