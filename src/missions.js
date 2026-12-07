@@ -161,7 +161,7 @@ const POOL = {
     title: 'The landing',
     build: (c) => ({
       env: 'dusk', wind: { dir: -0.6, str: 1 }, ...PLACES.landing(),
-      player: { x: -120, z: -480, h: 0.2, speed: 7 },
+      player: { x: -90, z: -300, h: 0.2, speed: 7 }, // about 480 yd off: a galliot at a cruising stroke is alongside with time to spare
       ships: [{ id: 'a', spec: pirate('merchantman', 'Chira', 'line', { captain: 'Lazaros', ai: { cuts: 0.75 } }), side: 1, x: 10, z: 175, h: PI / 2, o: { crew: 0.45, anchored: true } }],
       objective: () => (c.S && c.S.flag.back ? 'Her boats are back aboard: finish the Chira' : 'Lazaros’s men are ashore in the village: strike before the boats come back'),
       tip: 'She is at anchor with fewer than half her men aboard. That will not last.',
