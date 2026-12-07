@@ -12,7 +12,7 @@ const args = process.argv.slice(2), files = [], flags = {};
 for (let i = 0; i < args.length; i++) { if (args[i].startsWith('--')) flags[args[i].slice(2)] = args[++i]; else files.push(args[i]); }
 if (!files.length) { console.error('usage: replay-play.mjs <recording.json>... [--out run.json]'); process.exit(2); }
 const DIALS = process.env.DIALS ? JSON.parse(process.env.DIALS) : undefined;
-const recs = files.flatMap((f) => { const raw = JSON.parse(readFileSync(f, 'utf8')); return Array.isArray(raw) ? raw : raw.fights ? [...raw.fights, ...(raw.inProgress ? [raw.inProgress] : [])] : [raw]; // a session file: its fights, and the one under way when it was saved });
+const recs = files.flatMap((f) => { const raw = JSON.parse(readFileSync(f, 'utf8')); return Array.isArray(raw) ? raw : raw.fights ? [...raw.fights, ...(raw.inProgress ? [raw.inProgress] : [])] : [raw]; /* a session file: its fights, and the one under way when it was saved */ });
 const played = await play(recs.map((rec) => ({ rec, dials: DIALS })), 1, { dist: process.env.DIST, story: !!process.env.STORY });
 const cells = [];
 recs.forEach((rec, n) => {
