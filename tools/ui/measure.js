@@ -22,7 +22,8 @@ export function measure() {
   if (shown($('#rotate'))) return { vw, vh, panels: {}, issues }; // a phone held upright is asked to turn: nothing else to see
   const screen = $('#screen'), sr = shown(screen) ? R(screen) : null;
   const overlay = sr && sr.w * sr.h > vw * vh * 0.5; // a story or result screen over everything: the HUD behind it does not count
-  const HUD = ['#pPanel', '#ePanel', '#dial', '#guns', '#help', '#objective', '#coach', '#boardGo', '#mStrip', '#toasts .toast', '#touch .tb', '#portTop', '#shop', '#fleetList', '#portGo'];
+  const HUD = ['#pPanel', '#ePanel', '#dial', '#guns', '#help', '#objective', '#coach', '#boardGo', '#mStrip', '#toasts .toast', '#touch .tb', '#portTop', '#shop', '#fleetList', '#portGo',
+    '#labRail', '#labMe', '#labSay .toast', '#labAlert .toast', '#labFan .slot']; // the band along the top (with the chart), what sits under your ship, messages by kind, the shots round FIRE
   const LABELS = ['#pips .pip', '#tag .d', '#tag .o', '#spots .spot'];
   const boxes = overlay ? [] : HUD.flatMap((s) => $$(s)).filter(shown);
   if (sr && !overlay) boxes.push(screen); // a card (a leg card, an offer) is part of the layout like a panel
@@ -94,8 +95,17 @@ export function measure() {
     if (shown($('#pPanel'))) must('#pSailRow', !P.spec.oars, P.spec.oars ? 'she is rowed' : 'she is under sail');
     if (shown($('#dial'))) must('#oars', !!P.spec.oars, P.spec.oars ? 'she is rowed' : 'she has no oars');
     if (shown($('#touch'))) must('#tbOar', !!P.spec.oars, P.spec.oars ? 'she is rowed' : 'she has no oars');
-    if (shown($('#guns')) && P.bat) { must('#bBow', !!P.bat.bow, P.bat.bow ? 'she has bow guns' : 'she has no bow guns'); must('#bStern', !!P.bat.stern, P.bat.stern ? 'she has stern chasers' : 'she has no stern guns'); }
+    // the HUD may hide every battery box (the arcs on the water say it): only a row of them that shows must match
+    if (shown($('#guns')) && P.bat && [...document.querySelectorAll('#guns .battery')].some(shown)) { must('#bBow', !!P.bat.bow, P.bat.bow ? 'she has bow guns' : 'she has no bow guns'); must('#bStern', !!P.bat.stern, P.bat.stern ? 'she has stern chasers' : 'she has no stern guns'); }
     must('#melee', G.state === 'boarding' || (G.state === 'ending' && !!G.bd), `the game is in "${G.state}"`);
+  }
+  // the band: its second row says Sails, Oars, or a fort's Guns; a fort shows no Hull row
+  if (P && E && !overlay && shown($('#labRail'))) {
+    const row = (who, i) => $(`#labRail .${who} .mr:nth-child(${i})`), l2 = (who) => text(row(who, 2).querySelector('span'));
+    if (l2('me') !== (P.spec.oars ? 'Oars' : 'Sails')) add('fail', 'wrong-stat', '#labRail .me', `says ${l2('me')}, but she is ${P.spec.oars ? 'rowed' : 'under sail'}`);
+    const want = E.isFort ? 'Guns' : E.spec.oars ? 'Oars' : 'Sails';
+    if (E.active && l2('her') !== want) add('fail', 'wrong-stat', '#labRail .her', `says ${l2('her')}, but should say ${want}`);
+    if (E.active && shown(row('her', 1)) === !!E.isFort) add('fail', 'wrong-stat', '#labRail .her', E.isFort ? 'a Hull row, but a fort has no hull to show' : 'no Hull row, but she has a hull');
   }
   if (E && !overlay && shown($('#ePanel'))) {
     must('#eOarRow', !!E.spec.oars, E.spec.oars ? 'she is rowed' : 'she has no oars');
@@ -104,6 +114,6 @@ export function measure() {
   }
 
   const panels = {};
-  for (const s of ['#pPanel', '#ePanel', '#dial', '#guns', '#objective', '#mStrip', '#portTop', '#portGo', '#shop']) { const el = $(s); if (!overlay && shown(el)) panels[s] = R(el); }
+  for (const s of ['#pPanel', '#ePanel', '#dial', '#guns', '#objective', '#mStrip', '#portTop', '#portGo', '#shop', '#labRail']) { const el = $(s); if (!overlay && shown(el)) panels[s] = R(el); }
   return { vw, vh, panels, issues };
 }
