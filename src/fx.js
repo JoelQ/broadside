@@ -122,11 +122,38 @@ export class FX {
     const c = dark + Math.random() * 0.1;
     this.soft.spawn(x + R(0.6), y, z + R(0.6), wx + R(0.6), 3.5 + Math.random() * 2, wz + R(0.6), c, c, c, 0.5, 2.5, 3.5 + Math.random() * 2, 2.6, 0, 0.1);
   }
+  // the pall over a burnt-out wreck: thick, black and climbing high before the wind takes it
+  pall(x, y, z, wx = 0, wz = 0) {
+    const c = 0.04 + Math.random() * 0.07;
+    this.soft.spawn(x + R(1), y, z + R(1), wx * 0.6 + R(0.8), 5 + Math.random() * 4, wz * 0.6 + R(0.8), c, c * 0.95, c * 0.9, 0.62, 4 + Math.random() * 2, 7 + Math.random() * 4, 3.6, -0.15, 0.05);
+  }
   foam(x, y, z, vx, vz, size = 2.2, life = 2.6) {
     this.soft.spawn(x, y, z, vx, 0, vz, 0.93, 0.97, 0.98, 0.42, size, life, 1.3, 0, 0.8);
   }
   trail(p, r, g, b, glow) {
     (glow ? this.glow : this.soft).spawn(p.x, p.y, p.z, 0, 0.3, 0, r, g, b, glow ? 0.7 : 0.35, glow ? 1.4 : 0.9, glow ? 0.35 : 0.5, 0.8);
+  }
+  // a magazine going up: a flash, a fireball that swells and climbs, timbers flung high, a ring of spray on the
+  // water and a column of black smoke. k is the size: about 1 for a ship, more for a fort's powder room
+  explosion(p, k = 1) {
+    const g = this.glow, s = this.soft;
+    g.spawn(p.x, p.y + 2, p.z, 0, 0, 0, 1, 0.95, 0.8, 1, 26 * k, 0.25, 60 * k);
+    for (let i = 0; i < 110 * k; i++) { // the fireball: swelling, climbing, going from white-yellow to deep orange
+      const a = Math.random() * 6.283, v = (3 + Math.random() * 14) * Math.sqrt(k), up = 6 + Math.random() * 22 * k, hot = Math.random();
+      g.spawn(p.x + R(3), p.y + Math.random() * 5, p.z + R(3), Math.cos(a) * v, up, Math.sin(a) * v, 1, 0.3 + hot * 0.55, 0.04 + hot * 0.2, 0.9, (6 + Math.random() * 8) * k, 0.9 + Math.random() * 1.3, 5 * k, -3, 1.6);
+    }
+    for (let i = 0; i < 90 * k; i++) { // timbers and burning brands on long arcs
+      const a = Math.random() * 6.283, v = 6 + Math.random() * 22 * k, c = 0.25 + Math.random() * 0.25, hot = Math.random() < 0.3;
+      (hot ? g : s).spawn(p.x, p.y + 2, p.z, Math.cos(a) * v, 10 + Math.random() * 28 * k, Math.sin(a) * v, hot ? 1 : c, hot ? 0.5 : c * 0.75, hot ? 0.1 : c * 0.45, 1, 0.6 + Math.random() * 0.9, 2 + Math.random() * 2, 0, 22, 0.15);
+    }
+    for (let i = 0; i < 90 * k; i++) { // the cloud: black, rising and spreading into a mushroom over the wreck
+      const a = Math.random() * 6.283, v = Math.random() * 7 * k, c = 0.04 + Math.random() * 0.08, h = Math.random();
+      s.spawn(p.x + R(4), p.y + 3 + h * 14 * k, p.z + R(4), Math.cos(a) * v, 4 + h * 12 * k, Math.sin(a) * v, c, c * 0.95, c * 0.9, 0.85, (7 + Math.random() * 7) * k, 8 + Math.random() * 6, 4.5 * k, -0.4, 0.45);
+    }
+    for (let i = 0; i < 48; i++) { // spray thrown up all round
+      const a = (i / 48) * 6.283, r = 6 * k;
+      s.spawn(p.x + Math.cos(a) * r, 0.5, p.z + Math.sin(a) * r, Math.cos(a) * 14 * k, 6 + Math.random() * 8, Math.sin(a) * 14 * k, 0.92, 0.96, 1, 0.75, 2.2 + Math.random() * 1.5, 1.6 + Math.random() * 0.8, 2, 16, 0.6);
+    }
   }
   musket(x, y, z) {
     this.soft.spawn(x, y, z, R(2), 1 + Math.random(), R(2), 0.85, 0.85, 0.85, 0.5, 1.2, 1.4, 2.2, -0.2, 1);
@@ -174,6 +201,13 @@ export class Sfx {
   cannon(v = 1) {
     this.noise(0.9 + Math.random() * 0.4, 'lowpass', 1500 + Math.random() * 900, 70, 0.9 * v);
     this.tone(0.45, 'sine', 95 + Math.random() * 30, 32, 0.9 * v);
+  }
+  // a magazine: a crack, then a long low roar that rolls on
+  boom(v = 1) {
+    this.noise(0.25, 'highpass', 3000, 600, 0.6 * v);
+    this.noise(3.2, 'lowpass', 900, 40, 1 * v, 0.8);
+    this.tone(1.8, 'sine', 70, 22, 1 * v);
+    this.noise(2.2, 'lowpass', 400, 50, 0.6 * v, 1, 0.35);
   }
   splash(v = 1) { this.noise(0.5, 'bandpass', 2400, 500, 0.22 * v, 0.7); }
   thud(v = 1) { this.noise(0.22, 'lowpass', 2600, 200, 0.6 * v); this.tone(0.2, 'triangle', 170, 55, 0.5 * v); }

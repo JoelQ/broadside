@@ -191,6 +191,13 @@ function shipFx(s, dt) {
       if (Math.random() < 0.25) fx.smoke(p.x, p.y + 2, p.z, 0.12, Math.sin(world.wind.dir) * 3, Math.cos(world.wind.dir) * 3);
     }
   }
+  // what a magazine leaves: fires among the wreckage, and a column of black smoke that hangs downwind a long while
+  if (s.blownT != null && s.blownT < 60) {
+    s.blownT += dt;
+    const t = s.blownT, wx = Math.sin(world.wind.dir) * 3, wz = Math.cos(world.wind.dir) * 3, r = Math.max(sp.B, 6) * 0.6, sunk = !sp.fixed && s.sinking > 6;
+    if (!sunk && t < 25 && Math.random() < 0.9 - t / 30) fx.flame(s.pos.x + vrand(-r, r), sp.D * (sp.fixed ? 1 : 0.4) + vrand(0, 3), s.pos.z + vrand(-r, r));
+    if (Math.random() < (t < 20 ? 0.7 : 0.7 * (1 - (t - 20) / 40))) fx.pall(s.pos.x + vrand(-r, r) * 0.5, (sunk ? 0.5 : sp.D) + vrand(0, 3), s.pos.z + vrand(-r, r) * 0.5, wx, wz);
+  }
   s.fxT = (s.fxT || 0) - dt;
   if (s.fxT > 0) return;
   s.fxT = 0.06;

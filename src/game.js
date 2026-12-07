@@ -467,7 +467,7 @@ function resetPlayerForBattle() {
 function beginScenario(sc) {
   G.inPort = false; V.leavePort();
   clearShips(); clearBalls(); V.zones([]);
-  G.sc = sc; G.boardCd = 0; G.cuts = 0; G.outcome = null; G.bd = null; G.battleT = 0;
+  G.sc = sc; G.boardCd = 0; G.cuts = 0; G.lastOut = null; G.outcome = null; G.bd = null; G.battleT = 0;
   resetPlayerForBattle();
 }
 const drawZones = () => V.zones(G.sc.zones || []); // the rings on the water a leg's objectives are in
@@ -480,7 +480,7 @@ function startScenario(def, c) {
     say: (t, cls = 'big') => toast(t, cls, Math.max(4500, t.length * 55)),
     wind: (dir, str) => world.setWind(dir, str),
     addZone: (z) => { sc.zones.push(z); drawZones(); },
-    blow: (ship) => shipOut(ship, 'blown'),
+    blow: (ship, why = 'reached') => shipOut(ship, 'blown', why),
     // things that happen during a fight: a ship arrives, a ship wakes up to you, a ship runs for it
     add: (d) => { const s = spawn(d); if (G.state === 'battle' && s.side !== G.player.side && !G.fast) floater('Sail ho!', 'rake', _v.set(s.pos.x, s.mastH, s.pos.z).clone()); return s; },
     wake: (id, msg) => { const s = S.by[id]; if (!s || !s.ai || !s.ai.idle) return; s.ai.idle = false; s.keepSail = false; if (s.anchored) s.weighT = 3; if (msg && !G.fast) toast(msg, 'bad', 3500); },
@@ -515,11 +515,12 @@ function startScenario(def, c) {
   for (const d of def.ships) spawn(d);
   // a blazing ship that fouls another passes the fire on; the blast of a powder ship hurts whatever is near
   sc.onOut = (s, how) => {
-    if (how === 'blown') for (const o of G.ships) { const d = sep(s, o); if (o !== s && !o.out && d < 70) { o.hull -= (s.spec.fixed ? 60 : 110) * (1 - d / 70); if (o.isPlayer) toast('Caught in the blast!', 'bad'); } }
+    if (how === 'blown') for (const o of G.ships) { const d = sep(s, o); if (o !== s && !o.out && d < 70) { const hit = (s.spec.fixed ? 60 : 110) * (1 - d / 70); o.hull -= hit; if (o.isPlayer) toast(`Caught in the blast ${Math.round(d)} yd off: it tore away ${Math.round((100 * hit) / o.hullMax)}% of the hull. Keep 70 yd from a ship that may go up.`, 'bad', 6000); } }
     if (def.onOut) def.onOut(s, how, S);
     if (c.onOut) c.onOut(s, how);
   };
   sc.onEnd = (o) => c.onEnd(o);
+  if (def.winText) sc.winText = () => def.winText(S);
   aiApi.onCut = (s) => { S.flag.cut = true; if (s.side !== p.side) toast(`${s.name} cuts her cable!`, 'big', 3500); };
   setTarget(def.focus ? S.by[def.focus] : nearest(p, foesOf(p)));
   G.state = 'intro'; G.focus = 'enemy';
@@ -562,18 +563,27 @@ function beginBattle() {
   G.rec.battleStart();
 }
 // A ship leaves the fight: sunk, struck as a wreck, taken by boarding, or (a battery) silenced.
-function shipOut(s, how) {
+// why: for a ship that blows up, what set her off ('fire' in her magazine, 'train' lit by a fireship's people when
+// boarded, 'reached' for a fireship at her mark), so the message can say so
+function shipOut(s, how, why) {
   if (s.out) return;
   s.out = how; s.grapple = 0;
+  if (s.side !== G.player.side) G.lastOut = { s, how };
   const foe = s.side !== G.player.side, near = !G.fast;
   if (how === 'sunk') { s.sinking = Math.max(s.sinking, 0.01); if (foe) G.stats.sunk++; }
   else if (how === 'fled' || how === 'escaped') { s.struck = true; s.fire = 0; V.dropShip(s); G.ships = G.ships.filter((x) => x !== s); } // gone over the horizon
   else { s.struck = true; s.fire = 0; s.anchored = false; if (foe) { if (how === 'captured') G.stats.captured++; else G.stats.sunk++; } }
-  if (how === 'blown') { fx.wood(_v.set(s.pos.x, s.spec.D + 2, s.pos.z).clone(), 40); for (let i = 0; i < 14; i++) fx.flame(s.pos.x + vrand(-6, 6), s.spec.D + vrand(0, 9), s.pos.z + vrand(-6, 6)); sfx.cannon(1); G.shake = 1.4; if (!s.spec.fixed) s.sinking = Math.max(s.sinking, 0.01); }
+  if (how === 'blown') {
+    const k = s.spec.fixed ? 1.7 : Math.min(1.4, Math.max(0.7, s.spec.L / 30)), at = _v.set(s.pos.x, s.spec.D + 2, s.pos.z).clone();
+    fx.explosion(at, k); fx.wood(at, 40); sfx.boom(0.5 + 0.5 * camVol(at));
+    G.shake = Math.max(G.shake, 0.8 + 1.4 * camVol(at)); s.blownT = 0;
+    if (!s.spec.fixed) s.sinking = Math.max(s.sinking, 1.2); // her back broken: she goes down fast
+  }
   if (near && s !== G.player) {
     const silenced = { dismounted: 'is silenced: her last gun is dismounted', garrison: 'is silenced: too few gunners left to serve the guns' }[s.silenced] || (s.isFort ? 'is stormed and silenced' : 'is silenced');
     const msg = { sunk: 'is going down!', struck: 'strikes — a floating wreck', captured: foe ? 'is yours!' : 'has been taken!', silenced, blown: 'blows up!', fled: 'has run for it, out of the fight', escaped: 'has got away!' }[how];
-    toast(`${s.name} ${msg}`, foe && how !== 'escaped' ? 'big' : 'bad', 4000); sfx.horn(foe && how !== 'escaped');
+    const cause = how !== 'blown' ? '' : why === 'train' ? 'Her people fired the train as you boarded: ' : why === 'reached' ? 'Her people fire the train at the mole: ' : why === 'fire' ? (s.isFort || s.spec.fixed ? 'The fire reaches the powder room: ' : 'The fire reaches her magazine: ') : '';
+    toast(`${cause}${s.name} ${msg}`, foe && how !== 'escaped' ? 'big' : 'bad', cause ? 5500 : 4000); sfx.horn(foe && how !== 'escaped');
   }
   if (G.sc.onOut) G.sc.onOut(s, how);
 }
@@ -587,7 +597,11 @@ function fates() {
     } else if (s.hull <= 0) { shipOut(s, 'sunk'); continue; }
     else if (!s.spec.noStrike && s.hullR < 0.15) { shipOut(s, 'struck'); continue; }
     // powder: a fire in a magazine ends things at once
-    if (s.spec.magazine && s.fire > 0 && rng() < s.spec.magazine * s.fire * G.dtNow) shipOut(s, 'blown');
+    if (s.spec.magazine && s.fire > 0) {
+      // say so the first time: a fire aboard her is a fire near her powder
+      if (!s.magWarned && !G.fast) { s.magWarned = true; floater(s.isFort || s.spec.fixed ? 'Fire! Near the powder' : 'Fire near her powder!', 'rake', _v.set(s.pos.x, (s.mastH || s.spec.D + 8), s.pos.z).clone()); }
+      if (rng() < s.spec.magazine * s.fire * G.dtNow) shipOut(s, 'blown', 'fire');
+    }
   }
 }
 function endBattle(outcome) {
@@ -599,7 +613,15 @@ function endBattle(outcome) {
   G.pending.length = 0; G.bd = null;
   V.mode('battle');
   if (bad) { if (outcome === 'lost') p.sinking = Math.max(p.sinking, 0.01); toast(outcome === 'lost' ? 'We are sinking!' : outcome === 'overrun' ? 'The deck is lost!' : G.sc.failText || 'The day is lost', 'bad', 4000); sfx.horn(false); }
-  else G.focus = G.enemy && G.enemy.out ? 'enemy' : 'player';
+  else {
+    G.focus = G.enemy && G.enemy.out ? 'enemy' : 'player';
+    // say what won it: the leg's own words, or the last enemy out of the fight
+    if (G.mode === 'campaign' && outcome === 'won' && !G.fast) {
+      const lo = G.lastOut, verb = lo && { sunk: 'sunk', struck: 'struck', captured: 'taken', silenced: 'silenced', blown: 'blown up', fled: 'driven off', escaped: 'got away' }[lo.how];
+      const why = (G.sc.winText && G.sc.winText()) || (lo && verb ? `${lo.s.name} ${verb}` : '');
+      toast(why ? `Objective complete: ${why}` : 'Objective complete', 'big', 4500);
+    }
+  }
 }
 function runAI(dt) {
   const p = G.player;
@@ -721,7 +743,7 @@ function boardingUpdate(dt) {
   if (e.spec.fuse && !e.out && b.t > e.spec.fuse) {
     p.boardView = e.boardView = null; G.bd = null;
     G.state = 'battle'; G.focus = 'player'; G.boardCd = 4; V.mode('battle');
-    shipOut(e, 'blown'); retarget(true);
+    shipOut(e, 'blown', 'train'); retarget(true);
     return;
   }
   if (b.t < 2.4) return; // a beat as the grapples bite before blades meet
