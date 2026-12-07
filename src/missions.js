@@ -8,7 +8,7 @@ import { ribbon } from './shore.js';
 // several fights with a pause between. A leg is one scene. `build(c)` returns a scenario:
 //   env, wind { dir, str, steady }, islands [{ x, z, r }], seedIslands [seed, n], shoals [{ outline, depth, rough? }] (see makeShoal in coast.js),
 //   current(x, z) -> [vx, vz], zones [{ name, x, z, r }], player { x, z, h, speed },
-//   ships [{ id, spec, side, x, z, h, o }], objective, tip, check(S) -> 'won' | 'failed' | null, events [{ t, fn(S) }],
+//   ships [{ id, spec, side, x, z, h, o }], objective, tip, check(S) -> 'won' | 'failed' | null, winText(S) -> what won it (else the last enemy out), events [{ t, fn(S) }],
 //   clock(S) -> { at, label, good? } | null: a deadline the player is racing (good: one they are holding out for),
 //     or { frac, label } for a race that isn't on the clock (frac runs from 1 down to 0), shown as a countdown ("Dark in 0:42") until battle time `at`
 // Headings: 0 is +z ("north"), PI/2 is +x ("east"). wind.dir is where the wind blows to.
@@ -276,6 +276,7 @@ const upStrait = {
         if (f.out && !S.flag.exit) { S.flag.exit = true; S.addZone({ name: 'out', x: 0, z: -800, r: 120 }); S.say('Now get out: ride the current south'); }
         return f.out && S.inZone('out') ? 'won' : null;
       },
+      winText: (S) => (S.by.flag.out === 'captured' ? `${S.by.flag.name} taken` : `${S.by.flag.name} ${S.by.flag.out === 'blown' ? 'blown up' : 'destroyed'}, and you are out through the Narrows`),
     };
   },
 };
@@ -299,6 +300,7 @@ const downStrait = {
         if (!S.flag.seen && S.p.pos.z < -330) { S.flag.seen = true; S.say('İbrahim Reis: “They cannot run. Remember that neither can we.”', ''); }
         return S.by.heavy.out || S.by.brig.out || S.flag.cut ? 'won' : null;
       },
+      winText: (S) => (!S.by.heavy.out && !S.by.brig.out && S.flag.cut ? 'one of them has cut her cable: the blockade is broken' : ''),
     };
   },
 };
@@ -391,6 +393,7 @@ const sortie = {
         S.flag.stopped = stopped; S.flag.through = through;
         return through >= 2 ? 'failed' : stopped >= 2 ? 'won' : null;
       },
+      winText: (S) => `${S.flag.stopped} of the 3 fireships stopped short of the mole`,
       failText: 'The harbour mouth is burning',
     };
   },
