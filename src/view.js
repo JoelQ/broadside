@@ -491,7 +491,7 @@ function updateHUD(dt) {
   });
   const off = wrap(p.heading - world.wind.dir), lv = p.sailLevel;
   $('knots').textContent = (p.speed * 0.9).toFixed(1);
-  $('sailName').textContent = p.spec.oars ? (p.spent ? 'Oarsmen spent' : p.sprinting ? (p.oar > 0 ? 'Sprinting' : 'Sprinting astern') : STROKES[p.stroke + 1]) : SAILS[lv].name;
+  $('sailName').textContent = p.anchored ? 'At anchor' : p.spec.oars ? (p.spent ? 'Oarsmen spent' : p.sprinting ? (p.oar > 0 ? 'Sprinting' : 'Sprinting astern') : STROKES[p.stroke + 1]) : SAILS[lv].name;
   // under sail: bars up to the sail set. Under oars: astern / hold / ahead, the stroke lit, doubled and gold at a sprint
   if (p.spec.oars) [...$('oarDial').children].forEach((el, i) => { const on = !p.spent && i === p.stroke + 1; el.classList.toggle('on', on); el.classList.toggle('sprint', on && p.sprinting); el.textContent = on && p.sprinting ? ['◀◀', '', '▶▶'][i] : ['◀', '■', '▶'][i]; });
   else [...$('sailBars').children].forEach((el, i) => { el.classList.toggle('on', i < lv); el.classList.toggle('gone', i >= p.sailCap); }); // settings lost with a mast
@@ -553,6 +553,7 @@ function updateMelee() {
   $('mState').textContent = b.t < 2.4 ? 'Grapples fast…' : r > 0.57 ? 'Your men are driving them back' : r < 0.43 ? 'They are driving your men back' : 'Evenly matched — every man counts';
   $('mState').className = r > 0.57 ? 'good' : r < 0.43 ? 'bad' : '';
   $('mPL').textContent = `breaks at ${Math.ceil(b.p0 * A.boardState().BOARD_BREAKS)}`; $('mEL').textContent = `breaks at ${Math.ceil(b.e0 * A.boardState().BOARD_BREAKS)}`;
+  const cc = Math.round(A.cutCost() * 10), cct = `(lose ${cc} in 10)`; if ($('mCutCost').textContent !== cct) $('mCutCost').textContent = cct;
   const sw = $('mSwivel');
   sw.disabled = p.stock.grape <= 0 || b.cd > 0;
   sw.querySelector('span').textContent = p.stock.grape <= 0 ? '(no grape)' : b.cd > 0 ? `${Math.ceil(b.cd)}s` : `×${p.stock.grape}`;
@@ -731,6 +732,7 @@ function updatePortUI() {
 let keys = {}; // the game's (attach)
 function tap(k) {
   if (k === 'm') return toast(sfx.toggleMute() ? 'Sound off' : 'Sound on', '', 1200);
+  if (k === '?') k = 'h'; // help, by either key
   if ((k === 'v' || k === 'h') && !G.paused && G.state !== 'boarding') {
     if (k === 'v') { G.cam.mode = G.cam.mode === 'helm' ? 'combat' : 'helm'; G.cam.yaw = 0; return toast(G.cam.mode === 'helm' ? 'Camera: at the helm' : 'Camera: facing the enemy', '', 1400); }
     return $('help').classList.toggle('open');

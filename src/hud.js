@@ -13,6 +13,7 @@ import { pointOfSail, wrap, AMMO } from './ship.js';
 // On a phone held sideways, with two thumbs: nothing to press along the top; the right thumb has FIRE with the four
 // shots fanned round it; the left thumb has the rudder with sail and camera above; rarer buttons sit higher.
 const $ = (id) => document.getElementById(id);
+let sprintSeen = false; // the player has sprinted under oars: the hint has done its job
 let G, project, root = null, binds = [], objWas = '', objT = 0, clockWas = null;
 
 const pct = (v) => Math.max(0, Math.min(1, v)) * 100 + '%';
@@ -176,8 +177,11 @@ export const HUD = {
     }
     document.querySelectorAll('#lab .sailNm').forEach((el) => { if (el.textContent !== $('sailName').textContent) el.textContent = $('sailName').textContent; });
     // what is wrong with her: chips (the rig has its own gauge, from main, beside them)
-    const chips = [$('pos').textContent.replace('!', ''), ...$('pStatus').textContent.split(' · ')].filter(Boolean).map((t) => t.replace(/^At anchor.*/, 'At anchor: A / D swing her'));
-    const ch = chips.map((t) => `<span class="chip${/anchor/.test(t) ? '' : ' bad'}">${t}</span>`).join('') + (d.gauge && !touch ? `<span class="chip ${d.gauge > 0 ? 'good' : 'worse'}">${d.gaugeTxt}</span>` : '') // a phone has no room: the floater says it when it changes;
+    // under oars, until she has sprinted once: how to sprint (the touch HUD has its own Sprint button)
+    if (p.sprinting) sprintSeen = true;
+    const row = p.spec.oars && !touch && !sprintSeen && !p.spent ? ['Hold Shift to sprint'] : [];
+    const chips = [$('pos').textContent.replace('!', ''), ...$('pStatus').textContent.split(' · '), ...row].filter(Boolean).map((t) => t.replace(/^At anchor.*/, 'At anchor: A / D swing her'));
+    const ch = chips.map((t) => `<span class="chip${/anchor|sprint/.test(t) ? '' : ' bad'}">${t}</span>`).join('') + (d.gauge && !touch ? `<span class="chip ${d.gauge > 0 ? 'good' : 'worse'}">${d.gaugeTxt}</span>` : '') // a phone has no room: the floater says it when it changes;
     if ($('labChips').innerHTML !== ch) $('labChips').innerHTML = ch;
     // the shot loaded: its name and reach, and whether she is inside it. Shot that would not reach her is dimmed
     const reach = (k) => p.range(k, p.sides[0]), far = (k) => e && e.active && dist > reach(k);
@@ -210,7 +214,7 @@ body.rail #objective.fresh #objText{white-space:normal}
 body.rail #hud.m-battle #toasts{top:auto;bottom:118px;width:auto;max-width:60vw} body.rail #hud.m-battle #toasts .toast{font-size:13px;padding:2px 12px}
 body.rail #hud.m-battle #toasts .toast:not(:last-child),#labSay .toast:nth-last-child(n+3),#labAlert .toast:nth-last-child(n+2){display:none}
 /* the classic pieces no pitch keeps: the keys box, the battery boxes (the water says it now), the wind word, the corner status */
-body.rail #help,body.rail .battery,body.rail #ammoTip,body.rail #pStatus,body.rail #pos,body.rail #windName{display:none!important}
+body.rail #help:not(.open),body.rail .battery,body.rail #ammoTip,body.rail #pStatus,body.rail #pos,body.rail #windName{display:none!important}
 body.rail #hud.m-melee #lab{display:none}
 /* the shot row (desktop): four equal buttons, the shot line over them */
 body.rail:not(.touch) #guns{flex-direction:column;align-items:center;gap:4px;padding:6px 8px 7px;bottom:10px}

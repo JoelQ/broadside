@@ -467,7 +467,7 @@ function resetPlayerForBattle() {
 function beginScenario(sc) {
   G.inPort = false; V.leavePort();
   clearShips(); clearBalls(); V.zones([]);
-  G.sc = sc; G.boardCd = 0; G.outcome = null; G.bd = null; G.battleT = 0;
+  G.sc = sc; G.boardCd = 0; G.cuts = 0; G.outcome = null; G.bd = null; G.battleT = 0;
   resetPlayerForBattle();
 }
 const drawZones = () => V.zones(G.sc.zones || []); // the rings on the water a leg's objectives are in
@@ -768,16 +768,19 @@ function boardSwivel() {
   p.stock.grape--; b.cd = 5;
   swivel(b.foe, p, 8 * p.spec.mods.swivel);
 }
+const cutCost = () => Math.min(0.5, 0.1 * ((G.cuts || 0) + 1)); // the share of your men the next cut costs
 function cutGrapples() {
   const b = G.bd, p = G.player;
   if (!b || G.state !== 'boarding') return;
   const e = b.foe;
-  p.crew = Math.max(3, p.crew * 0.9);
+  // each cut in a fight costs more men than the last (1 in 10, then 2, then 3...): cutting free is a way out, not a wall
+  const cost = cutCost(); G.cuts = (G.cuts || 0) + 1;
+  p.crew = Math.max(3, p.crew * (1 - cost));
   p.boardView = e.boardView = null; G.bd = null;
-  G.state = 'battle'; G.focus = 'player'; G.boardCd = 9; p.speed = 5; e.speed = 1; p.sailLevel = TOP; e.sailLevel = 2;
+  G.state = 'battle'; G.focus = 'player'; G.boardCd = 9; p.speed = p.anchored ? 0 : 5; e.speed = 1; if (!p.anchored) p.sailLevel = TOP; e.sailLevel = 2;
   p.reload.port = Math.max(p.reload.port, 2); p.reload.stbd = Math.max(p.reload.stbd, 2);
   V.mode('battle');
-  toast('Grapples cut — make sail!', '');
+  toast(`Grapples cut — make sail! It cost ${Math.round(cost * 10)} men in 10${G.cuts > 1 ? `, cut number ${G.cuts} this fight` : ''}`, '');
 }
 // the fastest a ship can be going and still be grappled by this one. `grapple` on a hull (a galley) multiplies it:
 // she can lay herself alongside a ship under way, if her oarsmen can match its speed
@@ -1089,7 +1092,7 @@ function update(dt) {
 G.newAI = newAI;
 G.tick = (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); };
 G.world = world;
-G.api = { faces, showEnvoys, offersCard, endOffersCard, aiApi, nearest, startScenario, showLegCard: (h) => V.legCard(h), showTitle: () => showTitle(), clearShips, world, strengthOf: (x) => strength(x), restartSkirmish: () => restart(true), addShip, beginScenario, beginBattle, shipOut, setTarget, foesOf, sep, relSpeed, hideScreen: () => V.hideScreen(), showScreen: (h, c) => V.screen(h, c), setMode: (m) => V.mode(m), enterHarbor, snapCamera: () => V.snapCamera(), buildPlayer, moor, playerSpec, renderPort: () => V.renderPort(), get sfx() { return sfx; }, get fx() { return fx; }, floater, get store() { return store; }, cutGrapples, hullSpec, updateAI, reach, inArc, hasGauge, strength: (s) => strength(s), rebuild: () => { V.dropShip(G.player); G.player = null; buildPlayer(true); }, fire, act, tap, keys, startBoarding, boardSwivel, endBattle, toast, showPort: () => showPort(), prize,
+G.api = { faces, showEnvoys, offersCard, endOffersCard, aiApi, nearest, startScenario, showLegCard: (h) => V.legCard(h), showTitle: () => showTitle(), clearShips, world, strengthOf: (x) => strength(x), restartSkirmish: () => restart(true), addShip, beginScenario, beginBattle, shipOut, setTarget, foesOf, sep, relSpeed, hideScreen: () => V.hideScreen(), showScreen: (h, c) => V.screen(h, c), setMode: (m) => V.mode(m), enterHarbor, snapCamera: () => V.snapCamera(), buildPlayer, moor, playerSpec, renderPort: () => V.renderPort(), get sfx() { return sfx; }, get fx() { return fx; }, floater, get store() { return store; }, cutGrapples, cutCost, hullSpec, updateAI, reach, inArc, hasGauge, strength: (s) => strength(s), rebuild: () => { V.dropShip(G.player); G.player = null; buildPlayer(true); }, fire, act, tap, keys, startBoarding, boardSwivel, endBattle, toast, showPort: () => showPort(), prize,
   dropShip: (s) => V.dropShip(s), selectAmmo, tryBoard, cycleTarget, kitOf, fitOf, roleOf, sid, update, readiness, boardState: () => ({ BOARD_RANGE, BOARD_SPEED, BOARD_SLOW: BOARD.slow, BOARD_BREAKS: BOARD.breaks }) };
 
 // Set the game going with a view (view.js in the browser) or none (a headless run). Call once.
