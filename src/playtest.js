@@ -152,10 +152,10 @@ function save(force) {
   if (!warned && (savedLen < 0 || savedLen > WARN_AT)) { warned = true; E.toast(savedLen < 0 ? 'The browser is out of room for the session log: download it now (playtest panel), then start a new one' : 'The session log is getting big: download it soon (playtest panel)', 'bad', 6000); }
 }
 function setRecOn(on) {
+  if (!on && rec) recEnd('stopped'); // turning it off mid-fight keeps the fight so far, marked as stopped
   try { localStorage.setItem('broadside.record', on ? '1' : '0'); } catch { /* no storage: it stays off */ }
   if (on && stale()) newSession(); // a new sitting starts a new session, at 0:00:00
   else if (S) { S.events.push([now(), on ? 'recording on' : 'recording off']); save(true); }
-  if (!on) rec = null; // turning it off mid-fight throws away what was taken down of that fight
 }
 const SKIP = new Set(['spec', 'model', 'group', 'figs', 'arcs', 'pip', 'target', 'bat', 'main', 'cal', 'sides', 'isPlayer', 'name']);
 const flat = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v === null || ['number', 'boolean', 'string'].includes(typeof v) || (Array.isArray(v) && v.every((x) => typeof x === 'number'))));
@@ -356,7 +356,7 @@ export const PT = {
       <button class="btn sm" data-act="pt:win">Win this fight</button><button class="btn sm" data-act="pt:lose">Lose this fight</button>
       <button class="btn sm" data-act="pt:take" ${G.enemy && !G.enemy.out && !G.enemy.spec.fixed ? '' : 'disabled'}>Take ${G.enemy ? G.enemy.name : 'target'} as a prize</button>
       <button class="btn sm" data-act="pt:heal">Repair, man and re-arm</button><button class="btn sm" data-act="pt:god">Unsinkable: ${G.ptGod ? 'on' : 'off'}</button>
-      <button class="btn sm" data-act="pt:speed">Time ×${sp} → ×${sp >= 8 ? 1 : sp * 2}</button><button class="btn sm" data-act="pt:open">Playtest panel</button><button class="btn sm" data-act="pt:rec">Recording: ${recOn() ? 'on' : 'off'}</button>${recOn() ? '<button class="btn sm" data-act="pt:note">Write a note</button><button class="btn sm" data-act="pt:download">Download session</button>' : ''}<button class="btn sm" data-act="pt:copy:now" ${rec ? '' : 'disabled'}>Copy this fight so far</button></div>`;
+      <button class="btn sm" data-act="pt:speed">Time ×${sp} → ×${sp >= 8 ? 1 : sp * 2}</button><button class="btn sm" data-act="pt:open">Playtest panel</button><button class="btn sm" data-act="pt:rec">${recOn() ? 'Stop recording (keeps the log)' : 'Start recording'}</button>${recOn() ? '<button class="btn sm" data-act="pt:note">Write a note</button><button class="btn sm" data-act="pt:download">Download session</button>' : ''}<button class="btn sm" data-act="pt:copy:now" ${rec ? '' : 'disabled'}>Copy this fight so far</button></div>`;
   },
   // recorder hooks, called by the game: when a fight begins and ends, every frame's time step, every key
   battleStart: () => recStart(),
@@ -395,7 +395,7 @@ export const PT = {
     if (a === 'rec') {
       const on = !recOn(); setRecOn(on);
       if (form) return render(); // from the panel: show it again with the new setting
-      E.toast(on ? (inFight() ? 'Recording: the log from now, the fight from the next one' : 'Recording') : 'Recording off: this fight is not kept', on ? 'good' : 'bad', 2200);
+      E.toast(on ? (inFight() ? 'Recording: the log from now, the fight from the next one' : 'Recording') : 'Recording stopped: the log and this fight so far are kept. Download them from the playtest panel', on ? 'good' : 'bad', 2200);
       return E.act('resume');
     }
     if (a.startsWith('copy:')) return copyRecording(a.slice(5));

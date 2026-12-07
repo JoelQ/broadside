@@ -21,7 +21,7 @@ recs.forEach((rec, n) => {
     const label = `${rec.title} | ${rec.hull} | played ${rec.when.slice(0, 16).replace('T', ' ')}`;
     console.log(`== ${label}`);
     if (res.o === 'mismatch') { console.log(`  can't replay: ${res.why}`); return; }
-    const done = rec.outcome != null, tamper = rec.tampered ? ' (playtest controls were used: expect it to differ)' : '';
+    const done = rec.outcome != null && rec.outcome !== 'stopped', tamper = rec.tampered ? ' (playtest controls were used: expect it to differ)' : '';
     console.log(`  recorded: ${done ? `${rec.outcome} at ${rec.t}s, hull ${Math.round(rec.hullLeft * 100)}%` : `still going when it was copied, ${rec.dt.length} frames in`}${tamper}`);
     const drift = res.drift ? `left the recorded track at ${res.drift.t}s (${res.drift.yards} yd off${res.drift.hull ? `, hull ${res.drift.hull > 0 ? "+" : ""}${res.drift.hull} points` : ''})` : 'kept to the recorded track';
     console.log(`  replayed: ${res.o === 'unfinished' ? 'still going' : res.o} at ${res.t}s, hull ${Math.round(res.hull * 100)}%${done ? ` · ${res.same ? 'same outcome' : 'DIFFERENT OUTCOME'}` : ''} · ${drift}`);
