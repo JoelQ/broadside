@@ -296,12 +296,22 @@ matrix's `bow` captain.
 
 ## Fights a person played: recorded playtests
 
-The playtest build (`npm run build:playtest`) can record campaign fights. It is off until you turn it on ("Recording"
-in the playtest panel, or "Record fights" in the pause menu), and a REC chip shows at the top while a fight is being
-recorded. Each recording holds the fight from the moment you engage: the seed the
+The playtest build (`npm run build:playtest`) can record a play session and every campaign fight in it. It is off
+until you turn it on ("Recording" in the playtest panel or the pause menu). While it is on, a REC chip at the top shows
+the session's clock (to line a video up with), and the session log takes down against that clock every screen and
+story line shown, every button pressed, every message, pauses, the campaign's state as it moves, every ship once a
+second of a fight (`shipCols` names the columns), numbered markers (N, or the chip under REC, flashed on screen) and
+typed notes (the Note chip, or the pause menu). Each entry is `[ms since the session began, type, data]`. The session
+stays in the browser, across reloads, until "Start a new session"; "Download session" in the playtest panel or the
+pause menu saves it all as one JSON file, stamped with the build it was played on (`build`: commit, `+` if `src/`
+had changes, time). The panel shows how big it has grown and warns before the browser runs out of room (about 5 MB:
+an hour of fighting comes to about 2 MB).
+
+Each fight recording holds the fight from the moment you engage: the seed the
 rules run on from then, every ship's state at that moment, then each frame's time step, the rudder and every key
 (HUD clicks are recorded as the keys that do the same). Copy one from the pause menu ("Copy this fight so far") or
-from the playtest panel's Recorded fights (the last six are kept), save it to a file, and play it again headless:
+from the playtest panel's Recorded fights, or use the downloaded session file as it is (it plays every fight in it),
+and play it again headless:
 
 ```bash
 node tools/balance/replay-play.mjs fight.json

@@ -1,7 +1,7 @@
 // Plays fights a person recorded in the playtest build again, exactly, with nothing drawn.
 //   node tools/balance/replay-play.mjs <recording.json>... [--out run.json]
 // A recording is what the playtest build's "Copy" button puts on the clipboard (pause menu, or the playtest
-// panel's Recorded fights): save it to a file. Each is played in plain Node from src/ (DIST=<html> plays a build instead)
+// panel's Recorded fights): save it to a file. A downloaded session file plays every fight in it. Each is played in plain Node from src/ (DIST=<html> plays a build instead)
 // and checked against what happened when it was played: same outcome, and where (if anywhere) the ship first
 // drifted from the recorded track. On the build it was recorded on it should not drift; on another build, or with
 // DIALS, the drift and the outcome say what the change would have done to that very fight, played the same way.
@@ -12,7 +12,7 @@ const args = process.argv.slice(2), files = [], flags = {};
 for (let i = 0; i < args.length; i++) { if (args[i].startsWith('--')) flags[args[i].slice(2)] = args[++i]; else files.push(args[i]); }
 if (!files.length) { console.error('usage: replay-play.mjs <recording.json>... [--out run.json]'); process.exit(2); }
 const DIALS = process.env.DIALS ? JSON.parse(process.env.DIALS) : undefined;
-const recs = files.flatMap((f) => { const raw = JSON.parse(readFileSync(f, 'utf8')); return Array.isArray(raw) ? raw : [raw]; });
+const recs = files.flatMap((f) => { const raw = JSON.parse(readFileSync(f, 'utf8')); return Array.isArray(raw) ? raw : raw.fights ? raw.fights : [raw]; });
 const played = await play(recs.map((rec) => ({ rec, dials: DIALS })), 1, { dist: process.env.DIST, story: !!process.env.STORY });
 const cells = [];
 recs.forEach((rec, n) => {
