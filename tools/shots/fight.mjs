@@ -67,6 +67,7 @@ for (const hud of huds) for (const size of sizes) {
     await page.addStyleTag({ content: '#ptBadge,#ptRec{display:none!important}' }); // the playtest badge is not part of the HUD
     await page.waitForTimeout(800); // messages fade in
     await page.screenshot({ path: path.join(out, hud, size, sc.name + '.png') });
+    if (process.env.DEBUG) console.log(sc.name, size, await page.evaluate((ids) => ids.split(',').map((id) => { const el = document.getElementById(id); if (!el) return id + ':-'; const r = el.getBoundingClientRect(); return `${id}:${r.left|0},${r.top|0} ${r.width|0}x${r.height|0} mt=${el.style.marginTop} vis=${el.offsetParent !== null}`; }), process.env.DEBUG));
     await page.close();
     console.log(`${hud.padEnd(8)} ${size.padEnd(8)} ${sc.name}`);
   }

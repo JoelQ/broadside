@@ -38,6 +38,27 @@ function data() {
     her: her || {}, gauge, gaugeTxt: GAUGE[gauge], kn: (p.speed * 0.9).toFixed(1),
   };
 }
+// ---- head to head: the questions a captain weighs, answered as comparisons (rail) ----
+// Guns: how long each ship would take to sink the other with round shot at the rate she can fire now. Absolute times
+// depend on hits, so only the ratio is shown: hull left, against weight of broadside per second, steadied by her crew.
+function gunRate(s) {
+  let best = 0;
+  for (const side of s.sides || []) {
+    const n = side === 'bow' ? s.spec.bow?.n || 0 : side === 'stern' ? s.spec.stern?.n || 0 : s.spec.guns || 0;
+    const acc = 1 / Math.sqrt((s.spec.disp || 1) * (1.25 - 0.25 * s.crewR)); // a short-handed crew shoots wider (game.js fire)
+    best = Math.max(best, (n * s.dmgOf(side) * AMMO.round.hull * acc) / s.reloadTime('round', side));
+  }
+  return best;
+}
+export function forecast(p, e) {
+  if (!p || !e || !e.active) return null;
+  const herHull = Math.max(1, e.hull - (e.spec.noStrike || e.isFort ? 0 : 0.15 * e.hullMax)); // she strikes at 15%
+  const tMe = herHull / (gunRate(p) || 1e-6), tHer = Math.max(1, p.hull) / (gunRate(e) || 1e-6);
+  const g = e.isFort ? null : tHer / (tMe + tHer); // over 0.5: you sink her first
+  // Boarding: the deck fight's own tug (game.js: each side's strength is crew x melee x readiness)
+  const sp = G.api.strength(p), se = G.api.strength(e), b = sp / (sp + se || 1);
+  return { g, gq: tHer / tMe, b, odds: sp / (se || 1) };
+}
 const get = (d, path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), d);
 
 // every layout: what sits under your ship, the arc labels, the messages by kind, the shot line, the thumb fan
@@ -52,6 +73,7 @@ const LAYOUT = () => ({ // a function, so the public build (which never calls it
   rail: {
     html: `<div id="labRail"><div class="cell me"><b class="nm" data-t="me.name"></b><div class="mbs">${rows('me')}</div></div>
       <div class="cell spd"><div><b data-t="kn"></b> kn</div><div class="sailNm"></div><div id="labSails"></div></div>
+      <div class="cell duel" id="labDuel"><div class="tw g"><span class="lb">Guns</span><div class="tug"><i></i><u></u></div><span class="vd"></span></div><div class="tw b"><span class="lb">Board</span><div class="tug"><i></i><u></u><u class="good"></u></div><span class="vd"></span></div></div>
       <div class="cell her"><div class="nm"><small class="ps" data-t="her.sailing"></small> <b data-t="her.name"></b></div><div class="mbs">${rows('her')}</div></div></div>
       <div id="labPort2"></div>`,
     moves: [['radar', '#labPort2'], ['sailBars', '#labSails'], ['oarDial', '#labSails']], radar: 1.8,
@@ -96,9 +118,27 @@ function pin(el, p, x, z, dy = 0, clampOnly = true) {
 const ARCS = { port: ['labPort', -1, 0, '◀ Port'], stbd: ['labStbd', 1, 0, 'Starboard ▶'], bow: ['labBow', 0, 1, '▲ Bow'], stern: ['labStern', 0, -1, '▼ Stern'] };
 const BAT_EL = { port: 'bPort', stbd: 'bStbd', bow: 'bBow', stern: 'bStern' };
 
+const GUNS_V = (q) => (q > 1.4 ? ['You sink her first', 'good'] : q < 0.72 ? ['She sinks you first', 'bad'] : ['An even trade', '']);
+const BOARD_V = (r, closing) => (r >= 0.615 ? ['Strong: board her', 'good'] : r >= 0.535 ? ['Good odds', 'good'] : r >= 0.465 ? ['Even: grape her first', ''] : closing ? ['She would take you: keep off', 'bad'] : ['She would win: grape her', 'bad']);
+function duel(p, e, dist) {
+  const f = forecast(p, e), box = $('labDuel');
+  box.style.visibility = f ? '' : 'hidden';
+  if (!f) return;
+  const row = (cls, v, [txt, c], on) => {
+    const el = box.querySelector('.' + cls); el.style.display = on ? '' : 'none';
+    if (!on) return;
+    el.querySelector('i').style.width = pct(v); const vd = el.querySelector('.vd');
+    if (vd.textContent !== txt) vd.textContent = txt; vd.className = 'vd ' + c; el.querySelector('.lb').className = 'lb ' + c;
+  };
+  row('g', f.g, GUNS_V(f.gq), f.g != null);
+  // the deck fight only matters once she is near: inside 220 yds, or when she is a boarder closing on you
+  const closing = e.spec.ai && e.spec.ai.boarder && dist < 320;
+  row('b', f.b, BOARD_V(f.b, closing), dist < 220 || closing);
+}
+
 export const HUDLAB = {
   install(g, proj) {
-    G = g; project = proj;
+    G = g; project = proj; G.hudForecast = forecast; // the balance tools check the forecast against fights
     const m = /hud[=-](\w+)/.exec(location.hash);
     let pick = m && m[1];
     try { pick = pick || localStorage.getItem('broadside.hudLab'); } catch {}
@@ -158,16 +198,17 @@ export const HUDLAB = {
     if (ob !== objWas) { objWas = ob; objT = 10; }
     objT -= dt || 0;
     $('objective').classList.toggle('fresh', objT > 0);
-    if (tick % 4 === 0) { // nothing hides under what stacks along the top (the band, the orders, someone speaking)
+    if (cur === 'rail') { const b2 = $('labRail').getBoundingClientRect().bottom + 4; document.querySelectorAll('.pip').forEach((el) => { if (el.style.display !== 'none' && el.getBoundingClientRect().top < b2) el.style.display = 'none'; }); } // other ships' labels: not under the band
+    if (true) { // nothing hides under what stacks along the top (the band, the orders, someone speaking)
       let band = 0;
-      const sayB = ['labRail', 'objective', 'labSay'].map((id) => $(id)).filter((el) => el && el.offsetParent !== null && el.getBoundingClientRect().height).reduce((m, el) => Math.max(m, el.getBoundingClientRect().bottom), 0);
+      const sayB = ['labRail', 'objective', 'labSay'].map((id) => $(id)).filter((el) => el && el.getClientRects().length && el.getBoundingClientRect().height).reduce((m, el) => Math.max(m, el.getBoundingClientRect().bottom), 0);
       $('labAlert').style.top = sayB + 6 + 'px'; // trouble right under the orders and whoever is speaking
-      for (const id of ['labRail', 'objective', 'labSay', 'labAlert', 'pPanel']) { const el = $(id); if (!el || el.offsetParent === null) continue; const r = el.getBoundingClientRect(); if (r.height && r.top < innerHeight * 0.45 && r.left < innerWidth / 2 + 160 && r.right > innerWidth / 2 - 160) band = Math.max(band, r.bottom); }
+      for (const id of ['labRail', 'objective', 'labSay', 'labAlert', 'pPanel']) { const el = $(id); if (!el || !el.getClientRects().length || getComputedStyle(el).visibility === "hidden") continue; const r = el.getBoundingClientRect(); if (r.height && r.top < innerHeight * 0.45 && r.left < innerWidth / 2 + 160 && r.right > innerWidth / 2 - 160) band = Math.max(band, r.bottom); }
       const tag = $('tag'); tag.style.marginTop = ''; const r = tag.getBoundingClientRect();
-      if (band && r.height && r.top < band + 4 && !tag.classList.contains('off')) tag.style.marginTop = band + 4 - r.top + 'px';
-      if (cur === 'rail') { const b2 = $('labRail').getBoundingClientRect().bottom + 4; document.querySelectorAll('.pip').forEach((el) => { if (el.style.display !== 'none' && el.getBoundingClientRect().top < b2) el.style.display = 'none'; }); }
+      if (band && r.height && r.top < band + 4) tag.style.marginTop = band + 4 - r.top + 'px';
     }
     if (tick % 4) return;
+    if (cur === 'rail') duel(p, e, dist);
     const d = data();
     for (const el of binds) {
       if (el.dataset.w) el.style.width = pct(get(d, el.dataset.w) || 0);
@@ -329,6 +370,11 @@ body[data-hud=rail] #hud.m-melee #labRail,body[data-hud=rail] #hud.m-melee #labP
 #labRail .her .nm{color:#ffb4aa} #labRail .ps{font:italic 11px var(--body);color:var(--cream);opacity:.8;margin-right:4px}
 #labRail .spd{font-size:12px;flex:none;line-height:1.2} #labRail .spd b{font:400 21px var(--head);color:var(--brass)} #labRail .sailNm{font-size:12px;opacity:.85}
 #labRail #sailBars,#labRail #oarDial{height:14px;margin:2px 0 0;gap:3px} #labRail #sailBars i{width:10px} #labRail #oarDial b{width:20px;height:14px;font-size:9px}
+#labRail .duel{flex:1;align-items:center;gap:5px;max-width:330px;margin:0 auto}
+.tw{display:grid;grid-template-columns:40px 130px 1fr;align-items:center;gap:7px;width:100%;font-size:11px}
+.tw .lb{text-align:right;opacity:.85} .tw .lb.good{color:#a9e6a4;opacity:1} .tw .lb.bad{color:#ff9a8a;opacity:1} .tw .vd{white-space:nowrap;font-size:11.5px} .tw .vd.good{color:#a9e6a4} .tw .vd.bad{color:#ff9a8a}
+.tug{position:relative;height:8px;border-radius:4px;background:#c4473a;box-shadow:0 1px 3px rgba(0,0,0,.6)} .tug i{display:block;height:100%;border-radius:4px 0 0 4px;background:#e8c46a;transition:width .4s}
+.tug u{position:absolute;left:50%;top:-3px;width:2px;height:14px;margin-left:-1px;background:rgba(255,255,255,.75)} .tug u.good{left:53.5%;background:#7fce7a;width:2px;height:14px}
 #labPort2{position:absolute;left:calc(10px + var(--sl));top:6px;width:128px;height:128px;border-radius:50%;box-shadow:0 3px 12px rgba(0,0,0,.55)} #labPort2 #radar{width:100%;height:100%}
 body[data-hud=rail] #objective{top:70px;max-width:min(640px,54vw);font-size:13.5px;padding:3px 12px;display:flex;align-items:center;gap:10px;background:rgba(8,18,30,.6)}
 body[data-hud=rail] #objective.hidden{display:none} body[data-hud=rail] #clock{margin:0;white-space:nowrap;flex:none} body[data-hud=rail] #clock .t{width:60px}
@@ -343,6 +389,7 @@ body[data-hud=rail] #ptBadge{top:auto;bottom:6px}
   #labRail .spd{font-size:10px} #labRail .spd b{font-size:15px} #labRail .sailNm{display:none}
   #labRail #sailBars,#labRail #oarDial{height:9px} #labRail #sailBars i{width:7px} #labRail #oarDial b{width:13px;height:9px;font-size:7px;letter-spacing:-1px}
   #labPort2{top:4px;width:84px;height:84px}
+  #labRail .duel{gap:2px;max-width:240px} .tw{grid-template-columns:30px 90px;gap:4px;font-size:9px} .tw .vd{display:none} .tug{height:6px} .tug u{height:10px;top:-2px}
   body[data-hud=rail] #objective,body[data-hud=rail] #labSay{top:46px} body[data-hud=rail] #objective{font-size:11px;padding:2px 9px;max-width:calc(100vw - 260px)} body[data-hud=rail] #clock{font-size:10.5px} body[data-hud=rail] #clock .t{width:40px}
   body[data-hud=rail] #labSay{width:calc(100vw - 260px)}
 }
