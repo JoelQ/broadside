@@ -206,7 +206,9 @@ function download() {
   save(true);
   const d = new Date(S.started), pad = (x) => String(x).padStart(2, '0');
   const name = `broadside-session-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
-  const blob = new Blob([JSON.stringify({ ...S, savedAt: new Date().toISOString(), length: clock(now()), inProgress: rec || undefined })], { type: 'application/json' });
+  const txt = JSON.stringify({ ...S, savedAt: new Date().toISOString(), length: clock(now()), inProgress: rec || undefined });
+  if (DL) return DL.save({ filename: name, data: txt }).then(() => { ev('downloaded'); E.toast(`Saved ${name}`, 'good', 2500); }, () => E.toast('Not saved: try again, or use Copy session', 'bad', 3000)); // shown as a claude.ai artifact: the viewer saves it
+  const blob = new Blob([txt], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   ev('downloaded'); E.toast(`Saved ${name}`, 'good', 2500);
@@ -218,6 +220,7 @@ function copySession() {
   const txt = JSON.stringify({ ...S, savedAt: new Date().toISOString(), length: clock(now()), inProgress: rec || undefined });
   navigator.clipboard.writeText(txt).then(() => { ev('copied'); E.toast(`Copied the session (${kb(txt.length)}): paste it into a file`, 'good', 3000); }, () => E.toast('The browser would not copy', 'bad', 2000));
 }
+let DL = null; // the artifact viewer's file saver, where the page is shown as a claude.ai artifact
 const framed = (() => { try { return window.top !== window; } catch { return true; } })();
 // a marker: a numbered flag on the log, flashed on screen so it shows in a video too
 function marker() {
@@ -250,7 +253,7 @@ function sessionRow() {
   if (!S) return '<small>No session yet: turning recording on starts one.</small>';
   return `<div>Session started ${new Date(S.started).toLocaleString()}, ${clock(now())} so far: ${S.fights.length} fights, ${S.markers} markers, ${S.notes} notes, ${S.events.length} log entries (${kb(savedLen)} in the browser)</div>
     <div class="rowc" style="justify-content:flex-start;margin-top:6px"><button class="btn sm" data-act="pt:download">Download session</button><button class="btn sm" data-act="pt:copysession">Copy session</button><button class="btn sm" data-act="pt:note">Write a note</button><button class="btn sm" data-act="pt:newsession">${clearArmed ? 'Click again: this clears the log' : 'Start a new session'}</button></div>
-    ${framed ? '<small>This page is shown inside another page, which may block downloads and forget the log on a reload: use Copy session, or open the playtest file in its own browser tab.</small>' : ''}`;
+    ${framed && !DL ? '<small>This page is shown inside another page, which may block downloads and forget the log on a reload: use Copy session, or open the playtest file in its own browser tab.</small>' : ''}`;
 }
 let clearArmed = false;
 const recRows = () => fights().map((r, i) => [r, i]).reverse().slice(0, 8).map(([r, i]) => `<div>${i + 1}. ${r.title} · ${r.hull} · ${r.outcome} at ${r.t}s${r.tampered ? ' (playtest controls used)' : ''} <button class="btn sm" data-act="pt:copy:${i}">Copy</button></div>`).join('') || '<small>None yet.</small>';
@@ -294,6 +297,7 @@ export const PT = {
       if (ev.key.toLowerCase() === 'n' && !ev.repeat && !ev.ctrlKey && !ev.metaKey && !ev.altKey && recOn()) { ev.stopImmediatePropagation(); ev.preventDefault(); marker(); }
     }, true);
     loadSession();
+    try { if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { DL = d; }, () => {}); } catch { /* not in a viewer */ }
     if (recOn()) { if (S) ev('page loaded'); else newSession(); } // a reload carries on the same session, and its clock
     const st = document.createElement('style');
     st.textContent = `.pt-grid{display:grid;grid-template-columns:110px 1fr;gap:10px 14px;align-items:start;font-size:15px;margin:6px 0 14px}
