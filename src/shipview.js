@@ -54,6 +54,9 @@ export class ShipView {
     }
     if (s.isFort) {
       g.position.set(s.pos.x, 0, s.pos.z); g.rotation.set(0, s.heading, 0); this.model.flag.visible = !s.struck;
+      // blown up: the walls slumped to a broken stump, settling over the first seconds
+      const slump = s.out === 'blown' ? 0.45 : 1;
+      g.scale.y += (slump - g.scale.y) * Math.min(1, dt * 2.5); g.rotation.z = (1 - g.scale.y) * 0.12;
       // a dismounted gun lies muzzle-down and askew in its embrasure
       this.model.guns.forEach((m, i) => { const d = s.gunHp[i] <= 0 || (s.out === 'silenced' && s.silenced !== 'garrison'); m.rotation.x = d ? 0.45 : 0; m.rotation.z = d ? 0.5 : 0; m.position.y = m.userData.y - (d ? 0.55 : 0); });
       return;
