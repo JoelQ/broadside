@@ -211,6 +211,14 @@ function download() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   ev('downloaded'); E.toast(`Saved ${name}`, 'good', 2500);
 }
+// where downloads are refused (the page framed in another site's viewer), the whole session can go to the clipboard
+function copySession() {
+  if (!S) return E.toast('Nothing recorded yet', 'bad', 1500);
+  save(true);
+  const txt = JSON.stringify({ ...S, savedAt: new Date().toISOString(), length: clock(now()), inProgress: rec || undefined });
+  navigator.clipboard.writeText(txt).then(() => { ev('copied'); E.toast(`Copied the session (${kb(txt.length)}): paste it into a file`, 'good', 3000); }, () => E.toast('The browser would not copy', 'bad', 2000));
+}
+const framed = (() => { try { return window.top !== window; } catch { return true; } })();
 // a marker: a numbered flag on the log, flashed on screen so it shows in a video too
 function marker() {
   if (!recOn() || !S) return;
@@ -241,7 +249,8 @@ const kb = (n) => (n < 0 ? 'more than the browser could keep' : n > 1e6 ? `${(n 
 function sessionRow() {
   if (!S) return '<small>No session yet: turning recording on starts one.</small>';
   return `<div>Session started ${new Date(S.started).toLocaleString()}, ${clock(now())} so far: ${S.fights.length} fights, ${S.markers} markers, ${S.notes} notes, ${S.events.length} log entries (${kb(savedLen)} in the browser)</div>
-    <div class="rowc" style="justify-content:flex-start;margin-top:6px"><button class="btn sm" data-act="pt:download">Download session</button><button class="btn sm" data-act="pt:note">Write a note</button><button class="btn sm" data-act="pt:newsession">${clearArmed ? 'Click again: this clears the log' : 'Start a new session'}</button></div>`;
+    <div class="rowc" style="justify-content:flex-start;margin-top:6px"><button class="btn sm" data-act="pt:download">Download session</button><button class="btn sm" data-act="pt:copysession">Copy session</button><button class="btn sm" data-act="pt:note">Write a note</button><button class="btn sm" data-act="pt:newsession">${clearArmed ? 'Click again: this clears the log' : 'Start a new session'}</button></div>
+    ${framed ? '<small>This page is shown inside another page, which may block downloads and forget the log on a reload: use Copy session, or open the playtest file in its own browser tab.</small>' : ''}`;
 }
 let clearArmed = false;
 const recRows = () => fights().map((r, i) => [r, i]).reverse().slice(0, 8).map(([r, i]) => `<div>${i + 1}. ${r.title} · ${r.hull} · ${r.outcome} at ${r.t}s${r.tampered ? ' (playtest controls used)' : ''} <button class="btn sm" data-act="pt:copy:${i}">Copy</button></div>`).join('') || '<small>None yet.</small>';
@@ -297,7 +306,7 @@ export const PT = {
       #ptRec{display:none;align-items:center;gap:6px;background:rgba(9,18,30,.85);color:#fff;box-shadow:inset 0 0 0 1.5px #e24032;font-weight:bold;cursor:default}
       #ptRec.on{display:inline-flex} #ptRec b{font-variant-numeric:tabular-nums}
       .ptTool{display:none;font:12px var(--body);padding:3px 8px;border-radius:4px;border:0;background:rgba(9,18,30,.85);color:#fff;cursor:pointer;pointer-events:auto}
-      .ptTool.on{display:inline-block}
+      .ptTool.on{display:inline-block} body:has(#screen .pt) .ptTool{display:none}
       #ptMark{position:fixed;left:50%;top:34%;transform:translateX(-50%);z-index:60;padding:8px 18px;border-radius:6px;background:rgba(184,55,43,.92);color:#fff;font:bold 20px var(--body);letter-spacing:1px;pointer-events:none;opacity:0}
       #ptMark.on{animation:ptmark 2.2s ease-out}
       @keyframes ptmark{0%,70%{opacity:1}100%{opacity:0}}
@@ -317,9 +326,10 @@ export const PT = {
     const box = document.createElement('div');
     const mk = document.createElement('button'), nt = document.createElement('button');
     mk.className = nt.className = 'ptTool'; mk.id = 'ptMk'; nt.id = 'ptNt';
-    mk.dataset.act = 'pt:marker'; mk.textContent = '⚑ Marker (N)'; mk.title = 'Drop a numbered marker on the log';
+    mk.dataset.act = 'pt:marker'; mk.textContent = '⚑ N'; mk.title = 'Drop a numbered marker on the log (key N)';
     nt.dataset.act = 'pt:note'; nt.textContent = '✎ Note'; nt.title = 'Type a note into the log (pauses a fight)';
-    box.id = 'ptChips'; box.append(b, r, mk, nt);
+    const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:5px'; row.append(r, mk, nt);
+    box.id = 'ptChips'; box.append(b, row);
     const flash = document.createElement('div'); flash.id = 'ptMark';
     const note = document.createElement('div'); note.id = 'ptNote';
     note.innerHTML = '<div><b>Note</b> <small></small><textarea placeholder="What happened, what you expected, what you would change"></textarea><div class="rowc" style="justify-content:flex-end"><button class="btn sm" data-act="pt:notecancel">Cancel (Esc)</button><button class="btn sm" data-act="pt:notesave">Save (Ctrl+Enter)</button></div></div>';
@@ -383,6 +393,7 @@ export const PT = {
     if (a === 'note') return openNote();
     if (a === 'notesave' || a === 'notecancel') return closeNote(a === 'notesave');
     if (a === 'download') return download();
+    if (a === 'copysession') return copySession();
     if (a === 'newsession') { if (!clearArmed) { clearArmed = true; setTimeout(() => { clearArmed = false; }, 4000); } else { clearArmed = false; newSession(); } return form ? render() : undefined; }
     if (!inFight()) return;
     if (rec) rec.tampered = true;
