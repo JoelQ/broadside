@@ -124,11 +124,12 @@ export const HUDLAB = {
     me.classList.toggle('dock', dock);
     if (dock) me.style.transform = ''; else pin(me, p, 0, -p.spec.L * 0.5 - 4, 30);
     // the end of each arc: loading, loaded, or FIRE when she is in it
-    let fire = null, soon = null;
+    let fire = null;
     for (const side in ARCS) {
       const [id, sx, sz, name] = ARCS[side], el = $(id), b = $(BAT_EL[side]);
       const st = b.classList.contains('bear') ? 'bear' : b.classList.contains('ready') ? 'ready' : 'load';
-      const on = !!p.bat[side] && battle && (!touch || st === 'bear'); // a phone: only the FIRE cue (the FIRE button tells the rest)
+      if (st === 'bear' && p.bat[side] && battle) fire = name;
+      const on = false; // the arc on the water already turns gold; the reload ring on the shot says the rest (labels kept for now, unused)
       el.style.display = on ? '' : 'none';
       if (!on) continue;
       const r = Math.min(p.range(p.ammo, side) * 0.5, 70) + (sx ? p.spec.B * 0.5 : p.spec.L * 0.5);
@@ -137,12 +138,21 @@ export const HUDLAB = {
       if (el.textContent !== t) el.textContent = t;
       pin(el, p, sx * r, sz * r, 0, st === 'bear');
       if (st === 'bear') fire = name;
-      if (st === 'load' && e && G.api.inArc(p, side, e, 1.05)) soon = b.querySelector('.s').textContent;
     }
     // the FIRE button says the same: gold when a loaded side bears, the time to go when the side that bears is loading
-    const fb = $('tbFire'), ft = fire ? 'FIRE' : soon ? `<small>loading</small>${soon}` : 'FIRE';
-    fb.classList.toggle('lab-go', !!fire); fb.classList.toggle('lab-wait', !fire && !!soon);
+    const fb = $('tbFire'), ft = 'FIRE';
+    fb.classList.toggle('lab-go', !!fire); fb.classList.remove('lab-wait');
     if (fb.innerHTML !== ft) fb.innerHTML = ft;
+    // the reload ring round the loaded shot: its left half is the port battery, its right half starboard (a galley: the
+    // bow guns, all round). Each half sweeps up from the top as its guns load, red, and turns gold-green when ready
+    const sel = document.querySelector('#ammo .slot.sel');
+    if (sel) {
+      const f = (sd) => (p.bat[sd] ? (p.reload[sd] <= 0 ? 1 : 1 - p.reload[sd] / p.reloadMax[sd]) : null);
+      const L = p.bat.port ? f('port') : f('bow'), R = p.bat.stbd ? f('stbd') : f('bow') ?? L;
+      sel.style.setProperty('--rl', Math.max(0, Math.min(1, L ?? 0)).toFixed(3)); sel.style.setProperty('--rr', Math.max(0, Math.min(1, R ?? 0)).toFixed(3));
+      sel.classList.toggle('rl-ok', L === 1); sel.classList.toggle('rr-ok', R === 1);
+      document.querySelectorAll('#ammo .slot:not(.sel)').forEach((el) => el.classList.remove('rl-ok', 'rr-ok'));
+    }
     // the orders in full when they are new, then one line
     const ob = $('objText').textContent;
     if (ob !== objWas) { objWas = ob; objT = 10; }
@@ -216,6 +226,15 @@ body:not([data-hud=classic]) .slot .c{font-size:11px} .slot.far:not(.sel):not(.o
 #labShot{font-size:12.5px;white-space:nowrap;color:var(--cream)} #labShot b{color:#ff9a8a;font-weight:400}
 body.touch #labShot{display:none}
 #labFan{display:none}
+/* the reload ring: two halves, port on the left, starboard on the right, each sweeping from the top */
+body:not([data-hud=classic]) .slot{position:relative}
+body:not([data-hud=classic]) .slot.sel::before{content:'';position:absolute;inset:-4px;border-radius:inherit;pointer-events:none;
+  --cl:#ff6a5a;--cr:#ff6a5a;
+  background:conic-gradient(var(--cr) 0deg calc(var(--rr,0) * 180deg),rgba(0,0,0,.45) calc(var(--rr,0) * 180deg) 180deg,rgba(0,0,0,.45) 180deg calc(360deg - var(--rl,0) * 180deg),var(--cl) calc(360deg - var(--rl,0) * 180deg) 360deg);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3.5px))}
+body:not([data-hud=classic]):not(.touch) .slot.sel::before{-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);padding:4px;-webkit-mask-composite:xor;mask-composite:exclude;border-radius:9px}
+body:not([data-hud=classic]) .slot.sel.rl-ok::before{--cl:#ffd86e} body:not([data-hud=classic]) .slot.sel.rr-ok::before{--cr:#ffd86e}
+body:not([data-hud=classic]) .slot.sel{border-color:transparent!important}
 
 /* ================= phones held sideways: two thumbs ================= */
 @media (max-height:540px){
