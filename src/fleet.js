@@ -7,7 +7,7 @@
 export const HULLS = {
   sloop: {
     cls: 'Sloop', kit: 'runner', value: 260, L: 20, B: 5.8, D: 2.2, masts: 1, sailsPerMast: 2, castle: false, rigScale: 1.25, rig: 'gaff',
-    hull: 198, sails: 80, crew: 38, guns: 5, speed: 15.6, turn: 0.78, reload: 6.4, cal: 0, arc: 0.7, point: 0.26, windage: 0.8, grip: 1.3,
+    hull: 198, sails: 120, crew: 38, guns: 5, speed: 15.6, turn: 0.78, reload: 5.6, cal: 0, arc: 0.7, point: 0.26, windage: 0.8, grip: 1.3,
     role: 'Darts and turns on a coin, sails closer to the wind than anything afloat, and floats over most shoals. Light guns with a wide sweep; a thin hull.',
     ai: { range: 110, plan: 'round', boarder: false, battleSail: false },
   },
@@ -19,25 +19,25 @@ export const HULLS = {
   },
   xebec: {
     cls: 'Xebec', kit: 'boarder', value: 580, L: 36, B: 7.2, D: 2.5, masts: 3, sailsPerMast: 2, castle: false, rigScale: 0.72, rig: 'lateen',
-    hull: 215, sails: 110, crew: 135, guns: 7, speed: 13.5, turn: 0.58, reload: 6.4, cal: 0, arc: 0.6, point: 0.2, windage: 0.85, grip: 1.05,
+    hull: 235, sails: 110, crew: 135, guns: 7, speed: 13.5, turn: 0.58, reload: 6.4, cal: 0, arc: 0.6, point: 0.2, windage: 0.85, grip: 1.05,
     role: 'Room for a huge crew: made for boarding. Light quick-firing guns, a thin hull, shallow enough for shoal water, and she points well to windward.',
     ai: { range: 90, plan: 'grape', boarder: true, battleSail: false },
   },
   merchantman: {
     cls: 'Armed merchantman', kit: 'gun', value: 780, L: 46, B: 11.2, D: 4.3, masts: 3, sailsPerMast: 3, castle: 1, rigScale: 0.88, decks: 1,
-    hull: 500, sails: 120, crew: 64, guns: 12, speed: 12.4, turn: 0.32, reload: 5.6, cal: 2, arc: 0.42, point: 0, windage: 1.2, grip: 1,
+    hull: 440, sails: 120, crew: 64, guns: 10, speed: 12.4, turn: 0.32, reload: 6.4, cal: 2, arc: 0.42, point: 0, windage: 1.2, grip: 1,
     role: 'A hired ship with heavy guns that outreach everything smaller, slow to load. Ponderous at the helm, short of hands, and she draws too much for shoal water.',
     ai: { range: 180, plan: 'fire', boarder: false, battleSail: true },
   },
   flagship: {
     cls: 'Great ship', kit: 'gun', value: 1500, L: 64, B: 16, D: 6.2, masts: 4, sailsPerMast: 4, castle: 2, fore: true, rigScale: 0.74, decks: 2,
-    hull: 900, sails: 170, crew: 220, guns: 18, speed: 11.2, turn: 0.21, reload: 6.2, cal: 2, arc: 0.38, point: -0.1, windage: 1.1, grip: 1.05,
+    hull: 720, sails: 170, crew: 220, guns: 14, speed: 11.2, turn: 0.21, reload: 7, cal: 2, arc: 0.38, point: -0.1, windage: 1.1, grip: 1.05,
     role: 'A fortress, and as handy as one. Helpless in a calm, and she needs deep water under her.',
     ai: { range: 190, plan: 'mixed', boarder: false, battleSail: true },
   },
   galley: {
     cls: 'Galley', kit: 'galley', value: 620, L: 42, B: 6.6, D: 1.8, masts: 2, sailsPerMast: 2, castle: false, rigScale: 0.66, rig: 'lateen',
-    hull: 320, sails: 80, crew: 170, melee: 0.75, guns: 0, speed: 10.5, turn: 0.5, reload: 7.5, cal: 0, arc: 0.5, point: 0.15, windage: 0.7, grip: 0.65,
+    hull: 400, sails: 80, crew: 170, melee: 1, guns: 0, speed: 10.5, turn: 0.5, reload: 7.5, cal: 0, arc: 0.5, point: 0.15, windage: 0.7, grip: 0.65,
     bow: { n: 3, cal: 1, arc: 0.22, main: true }, stern: { n: 1, cal: 1, arc: 0.3 }, oars: 12.5, rowers: 100, grapple: 1.7,
     role: 'She owes the wind nothing: her oarsmen drive her, sprint her, back her and turn her on the spot, until they tire. Guns ahead, one astern, none on her sides, and a great crew to board with.',
     ai: { range: 150, plan: 'round', boarder: true, boardAt: 1.5, battleSail: false, bowOn: true },
