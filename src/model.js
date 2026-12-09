@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Batch, SOLID, GLOW, shade, clamp } from './geo.js';
 import { halfWidth, deckTop, deckAt, raisedDecks, liftAt, deckLevel } from './hull.js';
+import { drawLion, LION_EDGE } from './lion.js';
 
 export { halfWidth, deckAt, raisedDecks, deckLevel };
 
@@ -11,9 +12,10 @@ const css = (c) => (typeof c === 'string' ? c : '#' + c.toString(16).padStart(6,
 // ---------- hull shape ----------
 
 // ---------- textures ----------
-function sailTexture(spec, emblem, tier) {
-  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const x = cv.getContext('2d');
+// `place`: where the lion goes on this sail (lionOnSail)
+function sailTexture(spec, emblem, tier, place = null) {
+  const R = emblem === 'lion' ? 512 : 256, S = 256, cv = document.createElement('canvas'); cv.width = cv.height = R; // the lion needs the pixels
+  const x = cv.getContext('2d'); x.scale(R / S, R / S);
   let seed = 7 + tier * 13 + (emblem ? 5 : 0);
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   x.fillStyle = spec.sailCol; x.fillRect(0, 0, S, S);
@@ -44,7 +46,7 @@ function sailTexture(spec, emblem, tier) {
     x.fillStyle = spec.emblemCol; for (let i = 0; i < 3; i++) x.fillRect(0, 14 + i * 40, 128, 16);
   }
   else if (emblem === 'crescent') { x.fillStyle = ec; x.beginPath(); x.arc(64, 60, 26, 0, 7); x.fill(); x.fillStyle = spec.sailCol; x.beginPath(); x.arc(74, 60, 22, 0, 7); x.fill(); }
-  else if (emblem === 'lion') { x.fillStyle = ec; lion(x, 64, 62, 1.5); }
+  else if (emblem === 'lion') { const q = place || { x: 64, y: 66, k: 0.56 }; drawLion(x, q.x, q.y, q.k, { fill: ec, ink: '#4a2e0c', book: spec.sailCol }); }
   else if (emblem === 'band') { x.fillStyle = ec; x.fillRect(0, 50, 128, 26); }
   if (tier > 0) {
     x.globalCompositeOperation = 'destination-out';
@@ -57,23 +59,14 @@ function sailTexture(spec, emblem, tier) {
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   return tex;
 }
-// the winged lion, near enough: body, head, wing, tail and a book under one paw
-function lion(x, cx, cy, k) {
-  x.save(); x.translate(cx, cy); x.scale(k, k);
-  x.fillRect(-16, -6, 30, 11); x.beginPath(); x.arc(-18, -8, 8, 0, 7); x.fill();
-  for (const lx of [-15, -7, 5, 11]) x.fillRect(lx, 4, 4, 10);
-  x.beginPath(); x.moveTo(-8, -6); x.lineTo(8, -24); x.lineTo(12, -6); x.fill();
-  x.fillRect(13, -12, 3, 9); x.fillRect(13, -14, 9, 3); x.fillRect(-26, 10, 9, 6);
-  x.restore();
-}
 export function flagTexture(spec) {
-  const cv = document.createElement('canvas'); cv.width = 96; cv.height = 56;
-  const x = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = 288; cv.height = 168;
+  const x = cv.getContext('2d'); x.scale(3, 3); // drawn on a 96 x 56 field, at three times the pixels
   x.fillStyle = css(spec.flagCol); x.fillRect(0, 0, 96, 56);
   x.fillStyle = x.strokeStyle = '#ece6d4';
   if (spec.emblem === 'cross') { x.fillRect(30, 0, 10, 56); x.fillRect(0, 23, 96, 10); }
   else if (spec.emblem === 'crescent') { x.beginPath(); x.arc(44, 28, 15, 0, 7); x.fill(); x.fillStyle = css(spec.flagCol); x.beginPath(); x.arc(50, 28, 12.5, 0, 7); x.fill(); }
-  else if (spec.emblem === 'lion') { x.fillStyle = '#e8c15a'; x.fillRect(0, 0, 96, 5); x.fillRect(0, 51, 96, 5); lion(x, 46, 30, 0.8); }
+  else if (spec.emblem === 'lion') { x.fillStyle = '#e8c15a'; x.fillRect(0, 0, 96, 5); x.fillRect(0, 51, 96, 5); drawLion(x, 48, 29, 0.27, { fill: '#e8c15a', ink: '#4a1408' }); }
   else if (spec.emblem === 'band' || spec.emblem === 'stripes') { x.fillRect(0, 22, 96, 12); }
   else if (spec.emblem === 'plain') { /* a bare field */ }
   else {
@@ -114,6 +107,22 @@ function flatSail(pts, mat, belly) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx); g.computeVertexNormals();
   return new THREE.Mesh(g, mat);
+}
+
+// The biggest lion that fits inside a fore-and-aft sail (corners as flatSail takes them), standing upright in metres, given as where to draw him on the sail's texture (128 across, stretched to the sail).
+function lionOnSail(pts, face = 1) {
+  const P = pts.map(([y, z]) => [z, y]), zs = P.map((q) => q[0]), ys = P.map((q) => q[1]);
+  const z0 = Math.min(...zs), z1 = Math.max(...zs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const inside = (z, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [zi, yi] = P[i], [zj, yj] = P[j]; if (yi > y !== yj > y && z < ((zj - zi) * (y - yi)) / (yj - yi) + zi) c = !c; } return c; };
+  // facing `face` (1: toward +z) if he fits as big that way, else the other way: whichever gives the bigger lion
+  const fits = (cz, cy, m, f) => LION_EDGE.every(([bx, by]) => inside(cz - f * (bx - 100) * m, cy - (by - 80) * m));
+  for (let m = (z1 - z0) / 200; m > 0.005; m *= 0.96) {
+    for (const f of [face, -face]) for (let i = 1; i < 24; i++) for (let j = 1; j < 24; j++) {
+      const cz = z0 + ((z1 - z0) * i) / 24, cy = y0 + ((y1 - y0) * j) / 24;
+      if (fits(cz, cy, m, f)) { m *= 0.9; return { x: ((cz - z0) / (z1 - z0)) * 128, y: (1 - (cy - y0) / (y1 - y0)) * 128, k: [(-f * m * 128) / (z1 - z0), (m * 128) / (y1 - y0)] }; }
+    }
+  }
+  return null;
 }
 
 // ---------- hull ----------
@@ -213,7 +222,15 @@ export function buildShipModel(spec) {
   buildHull(S, glow, spec, decks);
 
   // sails: three damage tiers, with and without emblem
-  const mats = [0, 1, 2].map((tier) => [null, spec.emblem].map((em) => { const t = sailTexture(spec, em, tier); return new THREE.MeshLambertMaterial({ map: t, emissiveMap: t, emissive: 0x555555, side: THREE.DoubleSide, alphaTest: 0.5 }); }));
+  const sailMat = (em, tier, place) => { const t = sailTexture(spec, em, tier, place); return new THREE.MeshLambertMaterial({ map: t, emissiveMap: t, emissive: 0x555555, side: THREE.DoubleSide, alphaTest: 0.5 }); };
+  const mats = [0, 1, 2].map((tier) => [sailMat(null, tier)]);
+  // a sail with the emblem gets it fitted to her shape (corners as flatSail takes them), so the lion stands true:
+  // mats[tier][1] for the main course, [2] for a fore-and-aft sail
+  const emblemMat = (slot, pts, face) => {
+    if (!mats[0][slot]) { const place = spec.emblem === 'lion' ? lionOnSail(pts, face) : null; mats.forEach((m, tier) => (m[slot] = sailMat(spec.emblem, tier, place))); }
+    return slot;
+  };
+  const faEm = (em, pts) => (em ? emblemMat(2, pts) : 0);
   const yards = [], sails = [], lines = [], booms = [], extra = [];
   const rig = spec.rig || 'square', thick = L / 30;
   const mastZ = { 1: [0.1], 2: [0.24, -0.17], 3: [0.3, 0.0, -0.3], 4: [0.35, 0.12, -0.13, -0.36] }[spec.masts];
@@ -269,15 +286,17 @@ export function buildShipModel(spec) {
       if (rig === 'gaff') {
         // sloop: one big mainsail between boom and gaff, abaft the mast
         const bl = L * 0.56, th = H * 0.62, pk = H * 0.86;
-        sail = flatSail([[0, 0], [0, -bl], [pk, -bl * 0.62], [th, 0]], mats[0][em], bl * 0.1);
+        const pts = [[0, 0], [0, -bl], [pk, -bl * 0.62], [th, 0]];
+        sail = flatSail(pts, mats[0][faEm(em, pts)], bl * 0.1);
         boom.add(spars([[[0, 0, 0], [0, 0, -bl * 1.03], 0.2, 0.13], [[0, th, 0], [0, pk, -bl * 0.65], 0.16, 0.1]]));
       } else {
         // xebec: a triangular lateen sail hung from one long slanting yard
         const yl = L * 0.3 * (em ? 1.1 : 0.9), lowY = H * 0.08, hiY = H * 0.82;
-        sail = flatSail([[lowY, yl * 0.75], [hiY, -yl * 0.55], [0, -yl * 0.7]], mats[0][em], yl * 0.13);
+        const pts = [[lowY, yl * 0.75], [hiY, -yl * 0.55], [0, -yl * 0.7]];
+        sail = flatSail(pts, mats[0][faEm(em, pts)], yl * 0.13);
         boom.add(spars([[[0, (lowY + hiY) / 2, yl * 0.1], [0, lowY - 0.3, yl * 0.8], 0.19, 0.1], [[0, (lowY + hiY) / 2, yl * 0.1], [0, hiY + 0.3, -yl * 0.6], 0.19, 0.1]]));
       }
-      sail.userData = { fa: true, course: false, emblem: em, furl: 1 };
+      sail.userData = { fa: true, course: false, emblem: em ? 2 : 0, furl: 1 };
       boom.add(sail); mg.add(boom);
       booms.push(boom); sails.push(sail);
     }
@@ -288,8 +307,9 @@ export function buildShipModel(spec) {
       const yard = new THREE.Group();
       yard.position.set(0, hi, z + 0.45);
       yard.add(spars([[[0, 0, 0], [w * 0.54, 0, 0], 0.17 * thick, 0.09 * thick], [[0, 0, 0], [-w * 0.54, 0, 0], 0.17 * thick, 0.09 * thick]]));
-      const sail = squareSail(w * 0.96, s ? wd(s - 1) * 0.96 : w, h, mats[0][mi === mainIdx && s === 0 ? 1 : 0]);
-      sail.userData = { course: s === 0, emblem: mi === mainIdx && s === 0 ? 1 : 0, furl: 1 };
+      const head = w * 0.96, foot = s ? wd(s - 1) * 0.96 : w, crest = mi === mainIdx && s === 0 ? emblemMat(1, [[0, -foot / 2], [0, foot / 2], [h, head / 2], [h, -head / 2]], -1) : 0; // facing left from ahead
+      const sail = squareSail(head, foot, h, mats[0][crest]);
+      sail.userData = { course: s === 0, emblem: crest, furl: 1 };
       yard.add(sail);
       mg.add(yard);
       yards.push(yard); sails.push(sail);
