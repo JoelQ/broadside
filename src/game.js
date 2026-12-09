@@ -123,7 +123,8 @@ function addShip(spec, side, x, z, heading, o = {}) {
   return s;
 }
 function clearShips() {
-  for (const s of G.ships) if (s !== G.player) V.dropShip(s);
+  for (const s of G.ships) if (s !== G.player) { V.dropShip(s); s.lashed = null; }
+  G.player.lashedBy = null;
   G.ships = [G.player]; G.enemy = null;
 }
 const foesOf = (s) => G.ships.filter((o) => o.side !== s.side && o.active);
@@ -536,6 +537,7 @@ const prize = (e) => Math.round((e.spec.bounty * (1 + clamp(e.hullR, 0, 1))) / 1
 function resetPlayerForBattle() {
   const p = G.player;
   p.reload = {}; for (const k of p.sides) p.reload[k] = 0;
+  p.lashedBy = null; // (a fireship's hold ends with her fight)
   p.fire = 0; p.load = 0; p.line = RIG.fresh; p.carried = 0; p.wreckT = 0; p.ammo = 'round'; p.sinking = 0; p.struck = false; p.out = null; p.boardView = null; p.input.turn = 0;
   p.anchored = false; p.aground = 0; p.offT = 0; p.weighT = 0; p.stamina = 1; p.oar = p.spec.oars ? 1 : 0; p.sprint = false; p.backOff = null; p.grapple = 0;
 }
