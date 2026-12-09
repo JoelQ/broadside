@@ -27,6 +27,11 @@ export class ShipView {
       const cloth = new THREE.Mesh(new THREE.PlaneGeometry(ship.spec.B * 1.5, H * 0.5), new THREE.MeshLambertMaterial({ color: 0xd8d0bc, side: THREE.DoubleSide }));
       cloth.rotation.set(-Math.PI / 2 + 0.2, 0, 0.3); cloth.position.set(1.5, 0.05, -L * 0.05);
       w.add(spar, cloth); w.visible = false; this.group.add(w); this.wreck = w;
+      // at anchor: the cable running taut from her bow down into the water ahead
+      const a = new THREE.Vector3(0, 3.2, L * 0.5), z = new THREE.Vector3(0, -4, L * 0.5 + 17), len = a.distanceTo(z);
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, len, 6), new THREE.MeshLambertMaterial({ color: 0x6b5236 }));
+      cable.position.copy(a).add(z).multiplyScalar(0.5); cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), z.clone().sub(a).normalize());
+      cable.visible = false; this.group.add(cable); this.cable = cable;
     }
     this.lost = 0;
   }
@@ -61,6 +66,7 @@ export class ShipView {
       this.model.guns.forEach((m, i) => { const d = s.gunHp[i] <= 0 || (s.out === 'silenced' && s.silenced !== 'garrison'); m.rotation.x = d ? 0.45 : 0; m.rotation.z = d ? 0.5 : 0; m.position.y = m.userData.y - (d ? 0.55 : 0); });
       return;
     }
+    if (this.cable) this.cable.visible = !!s.anchored && s.sinking <= 0;
     this.roll += (roll - this.roll) * Math.min(1, dt * 3);
     g.position.set(s.pos.x, s.y, s.pos.z); // the sim works out how she rides (Ship.float)
     // a rig at the edge of what it bears shudders, more the nearer it is to carrying away
