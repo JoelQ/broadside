@@ -220,7 +220,7 @@ const calm = {
       env: 'golden', wind: { dir: W, str: 0.05, steady: true }, seedIslands: [1654, 2],
       player: { x: 0, z: 0, h: 0, speed: 0 },
       ships: [
-        { id: 'g1', spec: shipSpec('galley', c.foe, c.names.galley1, 'line'), side: 1, x: -260, z: 430, h: PI - 0.5 },
+        { id: 'g1', spec: shipSpec('galley', c.foe, c.names.galley1, 'line'), side: 1, x: -260, z: 430, h: PI - 0.5, o: { hull: 0.8 } }, // four-fifths of her hull: the calm was balanced on a lighter galley
         { id: 'g2', spec: shipSpec('galliot', c.foe, c.names.galley2, 'poor'), side: 1, x: 280, z: 400, h: PI + 0.5 },
       ],
       objective: () => { const S = c.S; if (!S) return ''; return S.flag.breeze ? (galleysDone(S) ? 'The galleys are done with. Finish the tall ship, or slip away upwind to the north' : 'The breeze has brought one of their sailing ships. Deal with the galleys; then finish her or slip away upwind') : galleysDone(S) ? 'The galleys are beaten, but the calm holds. Wait for the wind, and whatever it brings' : S.t > 95 ? 'Wind is coming from the north-east. Hold on' : 'No wind, and two galleys coming out under oars: live through the calm until the wind comes'; },
@@ -357,7 +357,7 @@ const flagDuel = (attacker) => ({
       ] }),
       player: { x: -40, z: -440, h: 0, speed: 6 },
       ships: [
-        { id: 'flag', spec: shipSpec('flagship', c.foe, c.names.flag, 'line'), side: 1, x: 60, z: -20, h: PI, o: { crew: 0.7, hull: 0.5 } }, // half her hull: she used to strike at 15%, now she fights to the last plank
+        { id: 'flag', spec: shipSpec('flagship', c.foe, c.names.flag, 'line'), side: 1, x: 60, z: -20, h: PI, o: { crew: 0.8, hull: 0.75 } }, // three-quarters of her hull and most of her crew: with 14 guns she needs more staying power to stay the finale
         koules(c, !attacker, attacker ? { crew: 0.6, guns: 0.5 } : { crew: 0.4 }), // half its guns dismounted in the fight for the harbour (story.js)
       ],
       objective: attacker ? 'Their flagship stands between you and the harbour mouth. Finish her, and mind the sea fortress' : 'Their commander is coming in for the harbour mouth. Finish his flagship under what is left of the sea fortress’s guns',
