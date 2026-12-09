@@ -357,7 +357,7 @@ const flagDuel = (attacker) => ({
       ] }),
       player: { x: -40, z: -440, h: 0, speed: 6 },
       ships: [
-        { id: 'flag', spec: shipSpec('flagship', c.foe, c.names.flag, 'line'), side: 1, x: 60, z: -20, h: PI, o: { crew: 0.7, hull: 0.65 } },
+        { id: 'flag', spec: shipSpec('flagship', c.foe, c.names.flag, 'line'), side: 1, x: 60, z: -20, h: PI, o: { crew: 0.7, hull: 0.5 } }, // half her hull: she used to strike at 15%, now she fights to the last plank
         koules(c, !attacker, attacker ? { crew: 0.6, guns: 0.5 } : { crew: 0.4 }), // half its guns dismounted in the fight for the harbour (story.js)
       ],
       objective: attacker ? 'Their flagship stands between you and the harbour mouth. Finish her, and mind the sea fortress' : 'Their commander is coming in for the harbour mouth. Finish his flagship under what is left of the sea fortress’s guns',
@@ -377,7 +377,7 @@ const sortie = {
       player: { x: BASIN[0] + 10, z: BASIN[1] - 60, h: PI, speed: 7 },
       zones: [{ name: 'mole', x: mole[0], z: mole[1], r: 55, color: 0xff6a5a }],
       ships: [
-        ...fs.map(([x, z], i) => ({ id: 'fs' + i, spec: shipSpec('sloop', c.foe, 'Fireship', 'poor', { guns: 0, bow: { n: 1, cal: 0, arc: 0.2 }, magazine: 0.3, fuse: 2, speed: 7, stock: {} }), side: 1, x, z, h: 0, o: { crew: 0.3, goTo: mole, sail: 3 } })),
+        ...fs.map(([x, z], i) => ({ id: 'fs' + i, spec: shipSpec('sloop', c.foe, 'Fireship', 'poor', { guns: 0, bow: { n: 1, cal: 0, arc: 0.2 }, magazine: 0.3, fuse: 5, speed: 7, stock: {} }), side: 1, x, z, h: 0, o: { crew: 0.3, goTo: mole, sail: 3 } })),
         { id: 'escort', spec: shipSpec('galliot', c.foe, c.names.galley1, 'line'), side: 1, x: 60, z: -520, h: 0 },
       ],
       focus: 'fs1',
