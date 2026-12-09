@@ -65,6 +65,7 @@ function render() {
     <p class="note">Playtest progress saves apart from a real campaign. In a fight, pause (P) for win, lose, heal and time controls.</p>
     <div class="pt-grid"><span>Recording</span><div><button class="btn sm" data-act="pt:rec">${recOn() ? 'On: turn off' : 'Off: turn on'}</button><small>${recOn() ? 'Everything you do is logged against the clock on the REC chip at the top, and every campaign fight is recorded from the moment you engage.' : 'Nothing you play is recorded. Turn it on to log a session and record your campaign fights.'}</small></div>
       <span>Session</span><div>${sessionRow()}<small>The log of everything you do, with a marker (N) and a typed note for anything worth a second look. It stays in the browser until you start a new session.</small></div>
+      <span>Key hints</span><div><button class="btn sm" data-act="pt:hints">Show them all again</button><small>The key hints under your ship retire once you use each key. This brings them all back, as for a new player.</small></div>
       <span>Recorded fights</span><div>${recRows()}<small>The last few, newest first; the download holds them all. Copy one and hand it over: the balance tools can play it again exactly.</small></div></div>
     <div class="rowc" style="margin-top:0"><button class="btn sm" data-act="pt:close">Back</button></div></div>`, 'dim');
 }
@@ -398,6 +399,7 @@ export const PT = {
       E.toast(on ? (inFight() ? 'Recording: the log from now, the fight from the next one' : 'Recording') : 'Recording stopped: the log and this fight so far are kept. Download them from the playtest panel', on ? 'good' : 'bad', 2200);
       return E.act('resume');
     }
+    if (a === 'hints') { G.view.forgetHints(); E.toast('Key hints reset', 'good', 1600); return; }
     if (a.startsWith('copy:')) return copyRecording(a.slice(5));
     if (a === 'marker') return marker();
     if (a === 'note') return openNote();

@@ -283,6 +283,7 @@ function battleHud() {
   noGo.geometry.dispose(); noGo.geometry = noGoGeo(noGoHalf(G.player.spec));
   $('bars').classList.remove('on');
   buildAmmoBar(); setupHudNames();
+  $('help').querySelector('.all').innerHTML = keyRows(G.player).join('<br>'); // the keys for the ship you are sailing
   $('bBow').classList.toggle('hidden', !G.player.bat.bow); $('bStern').classList.toggle('hidden', !G.player.bat.stern);
   const oared = !!G.player.spec.oars; $('tbUp').textContent = oared ? 'Oars +' : 'Sail +'; $('tbDn').textContent = oared ? 'Oars −' : 'Sail −';
   $('bPort').classList.toggle('hidden', !G.player.bat.port); $('bStbd').classList.toggle('hidden', !G.player.bat.stbd);
@@ -621,14 +622,26 @@ function drawRadar(p, e) {
 // ---------- screens: a name, a number, a button ----------
 function showScreen(html, cls = '') { const s = $('screen'); s.innerHTML = html; s.className = cls; s.scrollTop = 0; }
 function hideScreen() { $('screen').className = 'hidden'; }
-const KEYS_HTML = `<div class="keys">
-  <div><kbd>A</kbd><kbd>D</kbd> rudder</div><div><kbd>W</kbd><kbd>S</kbd> more / less sail</div>
-  <div><kbd>Space</kbd> fire the side that bears</div><div><kbd>Q</kbd><kbd>E</kbd> fire port / starboard</div>
-  <div><kbd>1</kbd>–<kbd>4</kbd> round · chain · grape · heated</div><div><kbd>B</kbd> board when alongside</div>
-  <div><kbd>V</kbd> camera</div><div><kbd>P</kbd> pause · <kbd>M</kbd> mute</div>
-  <div><kbd>T</kbd> next target</div><div><kbd>G</kbd> anchor: hold still, steady guns, A / D swing her round</div>
-  <div><kbd>W</kbd><kbd>S</kbd> on a galley: back water · hold · row; hold <kbd>Shift</kbd> to sprint either way</div><div><kbd>F</kbd> <kbd>C</kbd> fire the bow / stern guns</div></div>
-  <div class="touchKeys">◀ ▶ rudder · Sail + / − · FIRE shoots whichever side bears<br>Tap PORT or STBD to fire one side · tap a shot to load it<br>Drag the sea to look around · pinch to zoom · on a galley, hold Sprint to sprint</div>`;
+// the keys, for the ship you are sailing: only what she can do (a galley rows and sprints, a ship without bow guns has no F)
+function keyRows(p) {
+  const s = p && p.spec, oars = s && s.oars, b = (p && p.bat) || {};
+  return [
+    '<kbd>A</kbd><kbd>D</kbd> rudder',
+    oars ? '<kbd>W</kbd><kbd>S</kbd> row ahead · hold water · back water' : '<kbd>W</kbd><kbd>S</kbd> more / less sail',
+    oars && 'hold <kbd>Shift</kbd> to sprint · <kbd>R</kbd> rest or row',
+    '<kbd>Space</kbd> fire the side that bears',
+    b.port && '<kbd>Q</kbd><kbd>E</kbd> fire port / starboard',
+    (b.bow || b.stern) && [b.bow && '<kbd>F</kbd> bow guns', b.stern && '<kbd>C</kbd> stern guns'].filter(Boolean).join(' · '),
+    '<kbd>1</kbd>–<kbd>4</kbd> round · chain · grape · heated',
+    '<kbd>B</kbd> board when alongside and slow',
+    '<kbd>T</kbd> next target · <kbd>V</kbd> camera faces her',
+    !(s && s.fixed) && '<kbd>G</kbd> anchor: steadier guns, A / D still swing her',
+    'drag to look around · wheel to zoom · double-click to recentre',
+    '<kbd>P</kbd> pause · <kbd>M</kbd> mute · <kbd>H</kbd> these keys',
+  ].filter(Boolean);
+}
+const keysHtml = (p) => `<div class="keys">${keyRows(p).map((r) => `<div>${r}</div>`).join('')}</div>
+  <div class="touchKeys">◀ ▶ rudder · ${p && p.spec.oars ? 'Oars + / −' : 'Sail + / −'} · FIRE shoots whichever side bears<br>Tap a shot to load it · Target picks the next ship · Anchor holds her still<br>Drag the sea to look around · pinch to zoom${p && p.spec.oars ? ' · hold Sprint to sprint' : ''}</div>`;
 function showTitle(saved) {
   showScreen(`<div id="titleWrap"><h1>Broadside</h1><div class="tag">The war for Candia. An island captain, two flags to choose from.</div>
     <div class="rowc">${saved ? `<button class="btn big" data-act="camp:continue">Continue the campaign</button><button class="btn" data-act="camp:new">New campaign</button>` : `<button class="btn big" data-act="camp:new">Begin the campaign</button>`}
@@ -665,7 +678,7 @@ function offersCard(c) {
   showScreen(`<div class="lower"><div class="eyebrow">${c.eyebrow}</div><h1>${c.title}</h1><div class="line">${c.line}</div><button class="btn big" data-act="camp:offers">${c.go || 'Hear them out'}</button></div>`, 'clear low');
 }
 function pause(on) {
-  if (on) showScreen(`<div class="banner"><h1>Paused</h1>${KEYS_HTML}<div class="rowc"><button class="btn big" data-act="resume">Resume</button><button class="btn sm" data-act="restart">${G.mode === 'campaign' ? 'Give up this fight' : 'Abandon voyage'}</button></div>${__PLAYTEST__ && G.mode === 'campaign' ? PT.pauseRow() : ''}</div>`);
+  if (on) showScreen(`<div class="banner"><h1>Paused</h1>${keysHtml(G.player)}<div class="rowc"><button class="btn big" data-act="resume">Resume</button><button class="btn sm" data-act="restart">${G.mode === 'campaign' ? 'Give up this fight' : 'Abandon voyage'}</button></div>${__PLAYTEST__ && G.mode === 'campaign' ? PT.pauseRow() : ''}</div>`);
   else hideScreen();
 }
 
@@ -741,7 +754,14 @@ function updatePortUI() {
 // ---------- input ----------
 // keys held (the helm) go into the game's keys; keys pressed go to tap(), after the view's own (camera, sound, help)
 let keys = {}; // the game's (attach)
+// every key the game uses in a fight; any other key pressed there (a player hunting for one) points them to H, until they have found it
+const FIGHT_KEYS = new Set(['a', 'd', 'w', 's', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' ', 'q', 'e', 'f', 'c', '1', '2', '3', '4', 'b', 't', 'tab', 'r', 'g', 'v', 'p', 'escape', 'm', 'h', '?', 'x', 'enter', 'shift', 'control', 'alt', 'meta', 'capslock', 'n']);
+let nudgeT = -1e9;
 function tap(k) {
+  if (G.state === 'battle' && !G.paused) {
+    HUD.used(k);
+    if (!FIGHT_KEYS.has(k) && k.length === 1 && !HUD.knows('h') && G.t - nudgeT > 30) { nudgeT = G.t; toast('Press H for the keys', '', 2500); }
+  }
   if (k === 'm') return toast(sfx.toggleMute() ? 'Sound off' : 'Sound on', '', 1200);
   if (k === '?') k = 'h'; // help, by either key
   if ((k === 'v' || k === 'h') && !G.paused && G.state !== 'boarding') {
@@ -883,7 +903,7 @@ export const VIEW = {
     G = g; A = g.api; world = g.world;
     worldView = new WorldView(scene, world);
     keys = A.keys;
-    G.view = { renderer, scene, camera, world: worldView, frame, views };
+    G.view = { renderer, scene, camera, world: worldView, frame, views, store, forgetHints: () => HUD.forgetHints() };
     document.head.insertAdjacentHTML('beforeend', `<style>${HUD.css}</style>`); HUD.install(g, project);
   },
   toast, floater, addShip, dropShip, showShip, addBall, dropBall, target, zones, coach, ammoTip,
