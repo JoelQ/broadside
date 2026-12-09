@@ -19,30 +19,29 @@ const BODY_D = `
 const ARM_D = `
   M 72 82 C 71 95 65 105 57 108 C 46 108 30 100 20 94 C 12 95 6 91 7 85 C 9 79 15 78 20 81
   C 32 87 44 93 53 93 C 58 89 59 84 57 77 Z`;
-// the head in profile: brow, muzzle, open jaw, chin, back into the mane
+// his face, turned to look out at you, as on the banners: a broad oval inside the mane
 const HEAD_D = `
-  M 52 31 C 44 28 36 30 31 35 C 28 38 24 40 20 42 C 16 44 15 48 18 51 L 22 52
-  C 24 54 23 57 26 58 L 32 56 C 31 60 34 64 40 64 C 46 64 53 60 56 54 C 60 46 59 36 52 31 Z`;
+  M 45 25 C 57 25 61 35 60 45 C 59 55 53 64 45 66 C 37 64 31 55 30 45 C 29 35 33 25 45 25 Z`;
 // the open book under the planted paw, seen a little from above
 const BOOK_D = 'M 36 134 L 64 128 L 92 134 L 92 146 L 64 140 L 36 146 Z';
 // the sword, upright in the raised paw: blade, cross-guard, grip and pommel
 const SWORD = { x: 12, tip: 3, guard: 74, pommel: 100 };
 
 // ---------- shapes worked out in code ----------
-// the mane: shaggy locks like flames, round the back of the head, down the chest, and a beard under the jaw
+// the mane: shaggy locks like flames all round the face, longest under the chin, where they make his beard
 function mane() {
-  const p = new Path2D(), cx = 46, cy = 50, n = 18;
-  const at = (a, r) => [cx + Math.cos(a) * r * 1.0, cy + Math.sin(a) * r * 1.3];
-  const a0 = -1.8, a1 = 2.5; // from over the brow, round the back and the chest, to the beard under the chin
-  p.moveTo(...at(a0, 10));
+  const p = new Path2D(), cx = 45, cy = 46, n = 22, step = (Math.PI * 2) / n;
+  const at = (a, r) => [cx + Math.cos(a) * r, cy + Math.sin(a) * r * 1.12];
+  const rad = (i, a) => 24 + 3 * Math.sin(i * 1.9) + 9 * Math.max(0, Math.sin(a)) ** 3;
+  const a0 = -Math.PI / 2;
+  p.moveTo(...at(a0, rad(0, a0) - 7));
   for (let i = 0; i < n; i++) {
-    const a = a0 + ((a1 - a0) * i) / n, b = a0 + ((a1 - a0) * (i + 0.5)) / n, c = a0 + ((a1 - a0) * (i + 1)) / n;
-    const r = 23 + 3 * Math.sin(i * 1.9) + 4 * Math.min(1, i / 6) - (i > n - 4 ? (i - n + 4) * 3 : 0);
-    const tip = at(b + 0.2, r + 6); // each lock curls back, toward the tail
-    p.quadraticCurveTo(...at(a, r - 2), ...tip);
-    p.quadraticCurveTo(...at(c - 0.05, r - 4), ...at(c, r - 7));
+    const a = a0 + step * i, r = rad(i, a);
+    const tip = at(a + step * 0.6, r + 6); // each lock curls round, the same way
+    p.quadraticCurveTo(...at(a + step * 0.1, r - 1), ...tip);
+    p.quadraticCurveTo(...at(a + step * 0.9, r - 3), ...at(a + step, rad(i + 1, a + step) - 7));
   }
-  p.lineTo(...at(a1, 6)); p.lineTo(cx, cy); p.closePath();
+  p.closePath();
   return p;
 }
 // the wing: raised from the shoulder to the wrist, its primaries hung from there and swept back over the lion's back
@@ -89,7 +88,7 @@ let cache = null;
 const shapes = () => cache || (cache = { body: new Path2D(BODY_D), arm: new Path2D(ARM_D), head: new Path2D(HEAD_D), book: new Path2D(BOOK_D), tuft: new Path2D(TUFT_D), mane: mane(), wing: wing(), tail: tail(), feathers: feathers() });
 
 // points on his outline, in the box: the halo, sword, wing, tail, rump, feet and book, for fitting him inside a shape
-export const LION_EDGE = [[11, 44], [42, 13], [73, 44], [12, 3], [2, 74], [22, 74], [12, 102], [100, 4], [150, 2], [160, 30], [197, 11], [176, 85], [36, 146], [92, 146], [144, 143], [188, 143], [7, 88]];
+export const LION_EDGE = [[9, 44], [45, 8], [81, 44], [45, 82], [12, 3], [2, 74], [22, 74], [12, 102], [100, 4], [150, 2], [160, 30], [197, 11], [176, 85], [36, 146], [92, 146], [144, 143], [188, 143], [7, 88]];
 
 // draw the lion centred at (cx, cy), `k` units per box unit (k = 1: 200 wide), or [kx, ky] to draw him stretched
 // (a negative kx faces him right); `book`, `halo` and `blade` in their own colours
@@ -102,7 +101,7 @@ export function drawLion(x, cx, cy, kk, { fill = '#d4a63a', ink = '#5a3a10', boo
   const lw = (px) => Math.max(px, 0.9 / k); // never thinner than about a pixel on the canvas
   const edge = (path, w = 4.5) => { if (outline) { x.strokeStyle = ink; x.lineWidth = lw(w); x.stroke(path); } };
   // halo behind the head
-  x.beginPath(); x.arc(42, 44, 31, 0, Math.PI * 2);
+  x.beginPath(); x.arc(45, 44, 36, 0, Math.PI * 2);
   if (outline) { x.strokeStyle = ink; x.lineWidth = lw(7); x.stroke(); }
   x.strokeStyle = halo || fill; x.lineWidth = lw(3.5); x.stroke();
   // the book first: the paw stands on it
@@ -135,21 +134,24 @@ export function drawLion(x, cx, cy, kk, { fill = '#d4a63a', ink = '#5a3a10', boo
     }
     x.stroke();
   }
-  // the mane's locks
+  // the mane's locks, curling round the face
   x.lineWidth = lw(1.2);
-  for (let i = 0; i < 11; i++) {
-    const a = -1.9 + i * 0.4, r0 = 13, r1 = 25;
-    x.beginPath(); x.moveTo(46 + Math.cos(a) * r0, 50 + Math.sin(a) * r0 * 1.3);
-    x.quadraticCurveTo(46 + Math.cos(a + 0.25) * (r0 + r1) / 2, 50 + Math.sin(a + 0.25) * (r0 + r1) / 2 * 1.3, 46 + Math.cos(a + 0.1) * r1, 50 + Math.sin(a + 0.1) * r1 * 1.3);
-    x.stroke();
+  for (let i = 0; i < 16; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI * 2) / 16, r0 = 21, r1 = 28 + 8 * Math.max(0, Math.sin(a)) ** 3;
+    const P = (aa, r) => [45 + Math.cos(aa) * r, 46 + Math.sin(aa) * r * 1.12];
+    x.beginPath(); x.moveTo(...P(a, r0)); x.quadraticCurveTo(...P(a + 0.18, (r0 + r1) / 2), ...P(a + 0.12, r1)); x.stroke();
   }
-  // face: eye, brow, nostril, mouth, the line of the cheek
-  x.lineWidth = lw(1.5);
-  x.beginPath(); x.moveTo(30, 40); x.quadraticCurveTo(35, 37, 40, 39); x.stroke(); // brow
-  x.fillStyle = ink; x.beginPath(); x.ellipse(35, 42, 2.2, 1.5, -0.2, 0, Math.PI * 2); x.fill();
-  x.beginPath(); x.moveTo(19, 46); x.lineTo(22, 47); x.stroke(); // nostril
-  x.beginPath(); x.moveTo(22, 52); x.quadraticCurveTo(28, 53, 33, 51); x.stroke(); // mouth
-  x.beginPath(); x.moveTo(41, 47); x.quadraticCurveTo(44, 54, 40, 60); x.stroke(); // cheek
+  // face: frowning brows, eyes, the bridge of the nose, its pad, mouth and whiskers
+  x.lineWidth = lw(1.6);
+  x.beginPath(); x.moveTo(33, 36); x.quadraticCurveTo(37, 34, 42, 38); x.moveTo(57, 36); x.quadraticCurveTo(53, 34, 48, 38); x.stroke(); // brows
+  x.fillStyle = ink;
+  for (const ex of [38, 52]) { x.beginPath(); x.ellipse(ex, 41, 2.6, 1.6, 0, 0, Math.PI * 2); x.fill(); }
+  x.lineWidth = lw(1.3);
+  x.beginPath(); x.moveTo(42, 40); x.quadraticCurveTo(40, 46, 40, 51); x.moveTo(48, 40); x.quadraticCurveTo(50, 46, 50, 51); x.stroke(); // bridge
+  x.beginPath(); x.moveTo(39, 50); x.lineTo(51, 50); x.lineTo(45, 56); x.closePath(); x.fill(); // nose
+  x.beginPath(); x.moveTo(45, 56); x.lineTo(45, 59); x.moveTo(37, 59); x.quadraticCurveTo(41, 63, 45, 59); x.quadraticCurveTo(49, 63, 53, 59); x.stroke(); // mouth
+  x.lineWidth = lw(0.9);
+  x.beginPath(); x.moveTo(33, 49); x.quadraticCurveTo(37, 51, 38, 54); x.moveTo(57, 49); x.quadraticCurveTo(53, 51, 52, 54); x.moveTo(45, 28); x.lineTo(45, 33); x.stroke(); // cheeks, a furrow
   // body: ribs, thigh, the joints of the legs, claws
   x.lineWidth = lw(1.3);
   x.beginPath();

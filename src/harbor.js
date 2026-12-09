@@ -74,7 +74,7 @@ const STYLE = {
 const flagMats = {};
 export function flagstaff(g, B, x, y, z, place, h = 14, ry = 0) {
   B.cyl(0.12, 0.2, h, 0xe8e2d0, x, y + h / 2, z, 6); B.cyl(0.9, 1.1, 0.6, STONE, x, y + 0.3, z, 8);
-  const mat = flagMats[place] || (flagMats[place] = new THREE.MeshLambertMaterial({ map: flagTexture(LIVERY[place]), side: THREE.DoubleSide }));
+  const mat = flagMats[place] || (flagMats[place] = new THREE.MeshLambertMaterial({ map: flagTexture(LIVERY[place]), side: THREE.DoubleSide, alphaTest: 0.5 }));
   const k = h / 14, f = new THREE.Mesh(new THREE.PlaneGeometry(3.6 * k, 2.1 * k), mat);
   f.position.set(x + Math.cos(ry) * 1.9 * k, y + h - 1.3 * k, z - Math.sin(ry) * 1.9 * k); f.rotation.y = ry;
   g.add(f);

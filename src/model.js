@@ -59,6 +59,20 @@ function sailTexture(spec, emblem, tier, place = null) {
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   return tex;
 }
+// St Mark's banner: the lion in a square field framed in gold, and six swallowtails flying from it (the gaps cut out)
+function venetianColours(x, red) {
+  const GOLD = '#e8c15a', INK = '#4a1408', F = 56, n = 6, h = F / n;
+  x.clearRect(F, 0, 96 - F, 56);
+  for (let i = 0; i < n; i++) { // the tails, each framed in gold, with a little square at its end
+    const y = i * h + h * 0.18, th = h * 0.64, x1 = 95 - i % 2;
+    x.fillStyle = GOLD; x.fillRect(F - 1, y, x1 - F + 1, th);
+    x.fillStyle = red; x.fillRect(F, y + 1.1, x1 - F - 7, th - 2.2); x.fillRect(x1 - 5.6, y + 1.1, 4.5, th - 2.2);
+  }
+  x.fillStyle = GOLD; x.fillRect(0, 0, F, 56); // the field's frame
+  x.fillStyle = red; x.fillRect(4, 4, F - 8, 48);
+  x.fillStyle = INK; for (let i = 0; i < 11; i++) for (const [a, b] of [[2 + i * 5.2, 2], [2 + i * 5.2, 54], [2, 2 + i * 5.2], [F - 2, 2 + i * 5.2]]) { x.beginPath(); x.arc(a, b, 0.5, 0, 7); x.fill(); } // its scrollwork, at a distance
+  drawLion(x, F / 2, 29, 0.235, { fill: GOLD, ink: INK });
+}
 export function flagTexture(spec) {
   const cv = document.createElement('canvas'); cv.width = 288; cv.height = 168;
   const x = cv.getContext('2d'); x.scale(3, 3); // drawn on a 96 x 56 field, at three times the pixels
@@ -66,7 +80,7 @@ export function flagTexture(spec) {
   x.fillStyle = x.strokeStyle = '#ece6d4';
   if (spec.emblem === 'cross') { x.fillRect(30, 0, 10, 56); x.fillRect(0, 23, 96, 10); }
   else if (spec.emblem === 'crescent') { x.beginPath(); x.arc(44, 28, 15, 0, 7); x.fill(); x.fillStyle = css(spec.flagCol); x.beginPath(); x.arc(50, 28, 12.5, 0, 7); x.fill(); }
-  else if (spec.emblem === 'lion') { x.fillStyle = '#e8c15a'; x.fillRect(0, 0, 96, 5); x.fillRect(0, 51, 96, 5); drawLion(x, 48, 29, 0.27, { fill: '#e8c15a', ink: '#4a1408' }); }
+  else if (spec.emblem === 'lion') venetianColours(x, css(spec.flagCol));
   else if (spec.emblem === 'band' || spec.emblem === 'stripes') { x.fillRect(0, 22, 96, 12); }
   else if (spec.emblem === 'plain') { /* a bare field */ }
   else {
@@ -367,7 +381,7 @@ export function buildShipModel(spec) {
 
   // flag
   const fw = 3.6 * Math.max(1, thick * 0.9), fg = new THREE.PlaneGeometry(fw, fw * 0.58, 8, 2); fg.translate(fw / 2, 0, 0);
-  const flag = new THREE.Mesh(fg, new THREE.MeshLambertMaterial({ map: flagTexture(spec), side: THREE.DoubleSide }));
+  const flag = new THREE.Mesh(fg, new THREE.MeshLambertMaterial({ map: flagTexture(spec), side: THREE.DoubleSide, alphaTest: 0.5 })); // swallowtails are cut out
   flag.position.copy(mainTop).add(new THREE.Vector3(0, 0.2 - fw * 0.29, 0));
   masts[mainIdx].group.add(flag); // her colours fly from the mainmast, and go with it
 
