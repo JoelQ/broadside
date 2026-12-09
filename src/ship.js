@@ -136,7 +136,7 @@ export class Ship {
     if (spec.bow) this.bat.bow = { cal: CAL[spec.bow.cal ?? spec.cal ?? 1], arc: spec.bow.arc || 0.24, dir: 0 };
     if (spec.stern) this.bat.stern = { cal: CAL[spec.stern.cal ?? spec.cal ?? 1], arc: spec.stern.arc || 0.24, dir: Math.PI };
     this.sides = Object.keys(this.bat);
-    this.main = this.bat[spec.bow && (spec.bow.main || !spec.guns) ? 'bow' : this.sides[0]];
+    this.main = this.bat[spec.bow && (spec.bow.main || !spec.guns) ? 'bow' : this.sides[0]] || { cal: cal0, arc: 0.24, dir: 0 }; // (a fireship carries no guns at all)
     this.reload = {}; this.reloadMax = {};
     for (const k of this.sides) { this.reload[k] = 0; this.reloadMax[k] = 1; }
     this.side = isPlayer ? 0 : 1; this.ai = null; this.grapple = 0; this.out = null;

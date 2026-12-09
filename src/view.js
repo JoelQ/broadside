@@ -178,15 +178,15 @@ function dropShip(s) {
   if (!s) return;
   if (s.arcs) dropArcs(s);
   if (s.pip) { s.pip.remove(); s.pip = null; }
-  const v = views.get(s); if (v) { scene.remove(v.group); views.delete(s); }
+  const v = views.get(s); if (v) { scene.remove(v.group); v.dispose(); views.delete(s); }
 }
 function showShip(s, on) { const v = views.get(s); if (v) v.group.visible = on; }
 // what a fight looks like aboard: flames and smoke from a fire, smoke from a battered hull, her wake, the sea closing over her
 function shipFx(s, dt) {
   const sp = s.spec;
   if (s.fire > 0 && s.sinking <= 0) {
-    for (let i = 0; i < s.fire; i++) {
-      const p = s.toWorld(_l.set(vrand(-0.3, 0.3) * sp.B, sp.D + vrand(0, 4), vrand(-0.35, 0.35) * sp.L), _m);
+    for (let i = 0, n = s.litT != null ? 9 : s.fire; i < n; i++) { // a fired fireship goes up like a bonfire, flames to her masthead
+      const p = s.toWorld(_l.set(vrand(-0.3, 0.3) * sp.B, sp.D + vrand(0, s.litT != null ? 4 + Math.min(1, s.litT / 4) * s.mastH * 0.6 : 4), vrand(-0.35, 0.35) * sp.L), _m);
       fx.flame(p.x, p.y, p.z);
       if (Math.random() < 0.25) fx.smoke(p.x, p.y + 2, p.z, 0.12, Math.sin(world.wind.dir) * 3, Math.cos(world.wind.dir) * 3);
     }
@@ -370,7 +370,7 @@ function setMode(m) { // which layer of interface is up: battle, melee, port, or
 function buildAmmoBar() {
   $('ammo').innerHTML = AMMO_KEYS.map((k, i) => `<div class="slot" data-ammo="${k}" title="${AMMO[k].tip}"><kbd>${i + 1}</kbd><svg viewBox="0 0 26 26">${ICON[k]}</svg><div class="n">${AMMO[k].name}</div><div class="c"></div></div>`).join('');
 }
-const gunLine = (s) => s.isFort ? `${s.guns} of ${s.gunsMax} ${s.cal.name} guns firing` : [s.spec.guns ? `${s.spec.guns * 2} ${(s.bat.port || s.main).cal.name} guns` : '', s.spec.bow ? `${s.spec.bow.n} ${s.bat.bow.cal.name} bow guns` : '', s.spec.stern ? `${s.spec.stern.n} ${s.bat.stern.cal.name} stern gun${s.spec.stern.n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+const gunLine = (s) => s.spec.fireship ? 'no guns: brushwood, pitch and powder' : s.isFort ? `${s.guns} of ${s.gunsMax} ${s.cal.name} guns firing` : [s.spec.guns ? `${s.spec.guns * 2} ${(s.bat.port || s.main).cal.name} guns` : '', s.spec.bow ? `${s.spec.bow.n} ${s.bat.bow.cal.name} bow guns` : '', s.spec.stern ? `${s.spec.stern.n} ${s.bat.stern.cal.name} stern gun${s.spec.stern.n > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
 function setupHudNames() {
   const p = G.player, e = G.enemy;
   $('pName').textContent = p.spec.name; $('pSub').textContent = `${p.spec.cls} · ${gunLine(p)}`;
@@ -408,7 +408,7 @@ function oarBar(el, s) { const on = !!s.spec.oars && s.active; el.classList.togg
 function updatePips(p, battle) {
   const box = $('pips');
   for (const s of G.ships) {
-    const show = battle && s !== p && s !== G.enemy && !s.sinking && s.out !== 'blown' && (s.active || s.out === 'captured' || s.out === 'struck');
+    const show = battle && s !== p && s !== G.enemy && !s.sinking && s.out !== 'blown' && (s.active || s.out === 'captured' || s.out === 'struck' || s.lit) && !(s.side === p.side && s.ai && s.ai.idle && !s.fire); // (shipping moored on our side: named only while she burns)
     if (!show) { if (s.pip) s.pip.style.display = 'none'; continue; }
     if (!s.pip) { s.pip = document.createElement('div'); s.pip.innerHTML = '<b></b><div class="h"><i></i></div><div class="st"><i></i></div>'; box.appendChild(s.pip); s.pip.onclick = () => { if (s.side !== p.side && s.active) { A.setTarget(s); sfx.ui(); } }; }
     const q = project(_l.set(s.pos.x, s.y + s.mastH + 4, s.pos.z)), el = s.pip;
@@ -419,7 +419,7 @@ function updatePips(p, battle) {
     }
     el.style.display = ''; el.className = 'pip ' + (!s.active ? 'out' : s.side === p.side ? 'friend' : 'foe') + (run ? ' run' : '');
     el.style.transform = `translate(-50%,-100%) translate(${q.x}px,${q.y}px)`;
-    if (hudTick % 4 === 0) { el.firstChild.textContent = s.name + (!s.active ? (s.out === 'captured' ? ' · taken' : s.out === 'silenced' ? ' · silenced' : ' · struck') : run ? ` · running, ${Math.round(sep(p, s))} yds` : s.aground > 0 ? ' · aground' : ''); el.querySelector('i').style.width = (s.isFort ? s.gunsR : s.hullR) * 100 + '%'; oarBar(el.querySelector('.st'), s); }
+    if (hudTick % 4 === 0) { el.firstChild.textContent = s.name + (!s.active ? (s.lit ? ' · fired' : s.out === 'captured' ? ' · taken' : s.out === 'silenced' ? ' · silenced' : ' · struck') : run ? ` · running, ${Math.round(sep(p, s))} yds` : s.aground > 0 ? ' · aground' : ''); el.querySelector('i').style.width = (s.isFort ? s.gunsR : s.hullR) * 100 + '%'; oarBar(el.querySelector('.st'), s); }
   }
 }
 function updateHUD(dt) {
@@ -539,7 +539,7 @@ function updateHUD(dt) {
   $('eOarRow').classList.toggle('hidden', !e.spec.oars); $('eSailRow').classList.toggle('hidden', !!e.spec.oars);
   if (e.spec.oars) { $('eOar').style.width = e.stamina * 100 + '%'; $('eOarRow').classList.toggle('spent', !!e.spent); $('eOarN').textContent = e.spent ? 'spent' : e.stamina < 0.3 ? 'tiring' : ''; }
   if (battle) { tag.querySelector('.d').textContent = `${e.name} · ${Math.round(dist)} yds`; tag.querySelector('.h i').style.width = (e.isFort ? e.gunsR : e.hullR) * 100 + '%'; oarBar(tag.querySelector('.st'), e); }
-  $('eStatus').textContent = [e.active ? AMMO[e.ammo].long : e.out === 'captured' ? 'Taken' : e.out === 'silenced' ? 'Silenced' : e.out === 'blown' ? 'Blown up' : 'Out of the fight', st(e)].filter(Boolean).join(' · ');
+  $('eStatus').textContent = [e.active ? AMMO[e.ammo].long : e.lit && !e.out ? 'Fired: her crew have left her' : e.out === 'captured' ? 'Taken' : e.out === 'silenced' ? 'Silenced' : e.out === 'blown' ? 'Blown up' : 'Out of the fight', st(e)].filter(Boolean).join(' · ');
   // what a boarding would look like, pinned to her marker once you are close
   const near = dist < BOARD_RANGE, slow = relSpeed(p, e) < BOARD_SPEED, warn = !!G.grappler;
   const odds = strength(p) / (strength(e) || 1), o = tag.querySelector('.o');
@@ -548,10 +548,11 @@ function updateHUD(dt) {
   o.textContent = battle && boardable && dist < 170 ? `Board: ${Math.round(strength(p))} v ${Math.round(strength(e))}${fast ? ` · she makes ${e.speed.toFixed(1)} kn: grapples hold under ${gs.toFixed(1)}` : near && !slow ? ' · match her speed' : shaken}` : '';
   o.className = 'o ' + (odds > 1.15 ? 'good' : odds > 0.87 ? '' : 'bad');
   const go = $('boardGo');
-  go.classList.toggle('hidden', !(battle && (G.canBoard || warn)));
-  go.classList.toggle('warn', warn);
+  const lash = p.lashedBy, cutK = lash ? Math.min(1, lash.cutT / (A.FIRESHIP.cut + A.FIRESHIP.cutSlow * (1 - p.crewR))) : 0;
+  go.classList.toggle('hidden', !(battle && (G.canBoard || warn || lash)));
+  go.classList.toggle('warn', warn || !!lash);
   const worth = G.mode === 'skirmish' ? ` · prize ${prize(e)} g` : '';
-  go.innerHTML = warn ? `${G.grappler.name} is grappling — pull away!<i style="width:${G.aiGrapple * 100}%"></i>` : `<kbd>B</kbd> ${e.spec.fixed ? 'Storm the battery' : 'Board her'} <small>${odds > 1.6 ? 'strong odds' : odds > 1.15 ? 'good odds' : odds > 0.87 ? 'even odds' : odds > 0.6 ? 'poor odds' : 'hopeless'}${worth}</small>`;
+  go.innerHTML = lash ? `Fast to a fireship — axes at her grapnel chains<i style="width:${cutK * 100}%"></i>` : warn ? `${G.grappler.name} is grappling — pull away!<i style="width:${G.aiGrapple * 100}%"></i>` : `<kbd>B</kbd> ${e.spec.fixed ? 'Storm the battery' : 'Board her'} <small>${odds > 1.6 ? 'strong odds' : odds > 1.15 ? 'good odds' : odds > 0.87 ? 'even odds' : odds > 0.6 ? 'poor odds' : 'hopeless'}${worth}</small>`;
 }
 function updateMelee() {
   const b = G.bd, p = G.player;
@@ -854,7 +855,7 @@ const hush0 = (now) => now === 'intro' && G.mode === 'campaign';
 function frame(dt) {
   const p = G.player, now = G.state;
   const home = now === 'title' || now === 'port' || now === 'won' || now === 'story';
-  for (const v of views.values()) v.sync(dt, world);
+  for (const v of views.values()) { v.sync(dt, world); if (v.chains) v.fireshipSync(dt, world); }
   if (home) harbor.update(dt);
   else for (const s of G.ships) shipFx(s, dt);
   balls(dt);

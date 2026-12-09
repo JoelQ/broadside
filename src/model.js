@@ -429,7 +429,31 @@ export function buildShipModel(spec) {
   S.box(0.5, 0.75, 0.5, CAP, 0, wy + 0.38, wz + 1.3); // binnacle
   for (const [bx, bt] of [[0.45, mastZ[0] + 0.47], [-0.5, mastZ[0] + 0.455], [0.4, mastZ[mastZ.length - 1] + 0.56]]) if (!lift(bt)) S.cyl(0.3, 0.36, 0.85, 0x7a5632, bx * halfWidth(spec, bt), deckY(bt) + 0.43, (bt - 0.5) * L, 8);
 
+  // a fireship: her waist piled with brushwood and barrels of pitch, grapnels hung ready at her bowsprit and from spars
+  // run out over each side, and her boat towing astern for her crew to get away in
+  let fsBoat = null; const hooks = [];
+  if (spec.fireship) {
+    const BRUSH = 0xa88a52, BRUSH2 = 0x8a6f40, PITCH = 0x2b211a;
+    for (let i = 0; i < 9; i++) { // bundles of brushwood heaped across her waist, highest amidships
+      const t = 0.2 + i * 0.065, z = (t - 0.5) * L, y = deckY(t), w = halfWidth(spec, t) * 0.85, hi = Math.sin(Math.PI * (i + 0.5) / 9);
+      for (let k = 0; k < 3; k++) { const wk = w * (1 - k * 0.25); S.bar([-wk, y + 0.45 + k * 0.6 * (0.6 + hi), z + (k % 2) * 0.35], [wk, y + 0.45 + k * 0.6 * (0.6 + hi), z - 0.3 + (k % 2) * 0.35], 0.42, (i + k) % 2 ? BRUSH2 : BRUSH, 5); }
+      if (i % 3 === 1) for (const sx of [-1, 1]) S.cyl(0.42, 0.36, 0.95, PITCH, sx * w * 0.95, y + 0.48, z, 7);
+    }
+    const iron = (x, y, z) => { hooks.push([x, y + 0.3, z]); S.bar([x, y + 1.6, z], [x, y, z], 0.04, IRON, 3); for (const a of [0, Math.PI / 2]) S.bar([x - 0.45 * Math.cos(a), y + 0.35, z - 0.45 * Math.sin(a)], [x + 0.45 * Math.cos(a), y + 0.35, z + 0.45 * Math.sin(a)], 0.07, IRON, 3); S.bar([x, y, z], [x, y + 0.5, z], 0.08, IRON, 3); };
+    iron(0.4, tipY - 2.4, tipZ - 0.6); iron(-0.4, tipY - 2.2, tipZ - 1.4);
+    for (const sx of [-1, 1]) { const t = 0.6, y = deckY(t) + 2.8, z = (t - 0.5) * L, w = halfWidth(spec, t); S.bar([sx * w * 0.5, deckY(t) + 0.6, z], [sx * (w + 2.4), y, z], 0.1, SPAR, 5); iron(sx * (w + 2.4), y - 2.2, z); }
+    const bl = L * 0.24, bw = B * 0.17, B2 = new Batch(), rr = [];
+    for (let k = 0; k <= 6; k++) { const u = k / 6, hw = bw * Math.sin(Math.PI * (0.12 + u * 0.8)) ** 0.7, zz = (u - 0.5) * bl; rr.push([[hw, 0.7, zz], [hw * 0.8, 0.15, zz], [0, -0.05, zz], [-hw * 0.8, 0.15, zz], [-hw, 0.7, zz]]); } // (wound so her inside faces up: an open boat)
+    B2.loft(rr, [0x4a3a2a, 0x3a2d22, 0x3a2d22, 0x4a3a2a]);
+    for (const dz of [-0.25, 0, 0.25]) B2.box(bw * 1.8, 0.08, 0.3, CAP, 0, 0.45, dz * bl);
+    const boat = (fsBoat = new THREE.Group()); boat.add(B2.mesh()); boat.position.set(0, 0, -L / 2 - bl * 0.9); boat.scale.setScalar(1.3); // (a touch large, to read at a distance)
+    const men = new Batch();
+    for (const dz of [-0.3, -0.1, 0.1, 0.3]) men.box(0.5, 1.1, 0.4, 0x2a2420, 0, 1.0, dz * bl).box(0.38, 0.38, 0.38, 0xb08060, 0, 1.75, dz * bl);
+    for (const dz of [-0.1, 0.1]) for (const sx of [-1, 1]) men.bar([sx * bw * 0.8, 0.7, dz * bl], [sx * bw * 3, -0.2, dz * bl - 0.5], 0.06, 0xb89a68, 3);
+    const crew = men.mesh(); crew.visible = false; boat.add(crew); boat.userData.crew = crew;
+    group.add(boat);
+  }
   group.add(S.mesh());
   if (!glow.empty) group.add(glow.mesh(GLOW));
-  return { group, yards, sails, booms, flag, muzzles, mats, decks, oars, masts: masts.map((m) => m.group), mastH: L * 0.92 * (spec.rigScale || 1) + spec.D };
+  return { group, boat: fsBoat, hooks, yards, sails, booms, flag, muzzles, mats, decks, oars, masts: masts.map((m) => m.group), mastH: L * 0.92 * (spec.rigScale || 1) + spec.D };
 }

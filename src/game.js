@@ -377,15 +377,82 @@ function updateBalls(dt) {
 
 // ---------- collisions, fire, wake ----------
 function circles(s) { const o = s.spec.L * 0.33; return [-o, 0, o].map((k) => [s.pos.x + s.fwdX * k, s.pos.z + s.fwdZ * k]); }
-// a fireship that runs aboard an enemy: her crew fire the train and take to the boat, and she goes up a few
-// seconds later. Not when she is the ship being boarded: then her few men are fighting for their lives
-function fireTrain(f, o) {
-  if (!f.spec.fuse || f.out || f.fuseT != null || (G.bd && G.bd.foe === f)) return;
-  f.fuseT = f.spec.fuse; f.fire = Math.max(f.fire, 3); f.fireT = 30;
-  if (o.isPlayer && !G.fast) toast('The fireship is aboard you and her crew have fired her — get clear!', 'bad', 4000);
+// ---------- fireships ----------
+// An old hull packed with brushwood, pitch and a little powder. Her grapnels catch in the rigging of whatever she runs
+// aboard; her few men fire her and pull away in the boat towing astern, and she burns, setting fire to the ship she
+// holds, until the flames reach her powder. Your people take axes to the grapnel chains: until they are through you
+// are fast to a bonfire. If she can no longer reach anything (her canvas shot away, her men shot down) they fire her
+// where she lies and row off. Boarded before she is lit, she is a prize.
+const FIRESHIP = {
+  burn: 18, // seconds from lighting until the fire reaches her powder
+  spread: 0.55, // each second she holds you, the chance her fire takes another hold aboard you
+  cut: 3.5, cutSlow: 4, // seconds for your axemen to cut free with a full crew, and how much longer with none
+  blast: 45, blastHull: 70, // her powder at the end: smaller than a magazine ship's, but nothing to lie alongside
+  cripple: 0.35, // her canvas below this share, or two men left: she can reach nothing
+};
+function lightFireship(f, o, why) {
+  if (!f.spec.fireship || f.out || f.litT != null || (G.bd && G.bd.foe === f)) return;
+  f.litT = 0; f.fire = 3; f.fireT = 1e9; f.crew = 0; f.struck = true; /* out of the fight but for her fire: no boarding her now */ f.sailLevel = 1; f.keepSail = true; f.ai.goTo = null; f.ai.idle = true;
+  f.lit = why; // 'hooked' a ship, 'reached' her mark, 'crippled' and fired where she lies
+  if (o) {
+    f.lashed = o; f.prey = o; o.lashedBy = f; f.cutT = 0;
+    const l = o.toLocal(f.pos); f.lashAt = [Math.sign(l.x || 1) * (o.spec.B + f.spec.B) * 0.55, clamp(l.z, -o.spec.L * 0.4, o.spec.L * 0.4)]; f.lashH = wrap(f.heading - o.heading);
+    if (o.isPlayer && !G.fast) { toast('Her grapnels have caught in our rigging and her crew have fired her! Axes to the chains, then get clear before she blows', 'bad', 5500); G.shake = Math.max(G.shake, 0.6); }
+  } else if (!G.fast) floater(why === 'crippled' ? 'Her crew fire her and take to the boat' : 'Fired!', why === 'crippled' ? 'good rake' : 'bad', _v.set(f.pos.x, f.mastH, f.pos.z).clone());
+}
+// a fireship holds her course for her mark (goTo: the harbour mouth), then for the nearest enemy lying at anchor: she
+// never turns aside for a ship under way, but her grapnels catch whatever she touches on the way
+function fireshipCourse(s, mark) {
+  if (!s.ai.past && Math.hypot(s.pos.x - mark[0], s.pos.z - mark[1]) < 50) s.ai.past = true;
+  if (!s.ai.past) return mark;
+  const prey = nearest(s, foesOf(s).filter((o) => o.anchored && o.active && !o.spec.fixed));
+  return prey ? [prey.pos.x, prey.pos.z] : mark;
+}
+// a lit fireship lashed to a ship: they move as one, she drags, her fire spreads, and the axes work at the chains
+function lashes(dt) {
+  for (const f of G.ships) {
+    const o = f.lashed;
+    if (!o) continue;
+    if (f.out || o.out === 'blown' || o.sinking > 2) { unlash(f); continue; }
+    const k = Math.min(1, dt * 4), sn = Math.sin(o.heading), cs = Math.cos(o.heading), [lx, lz] = f.lashAt;
+    f.pos.x += (o.pos.x + lx * cs + lz * sn - f.pos.x) * k; f.pos.z += (o.pos.z - lx * sn + lz * cs - f.pos.z) * k;
+    f.heading = wrap(o.heading + f.lashH); o.speed = Math.min(o.speed, 2.5); f.speed = o.speed;
+    if (o.sinking <= 0 && rng() < FIRESHIP.spread * dt && o.fire < 3) {
+      if (o.fire === 0 && !G.fast) floater(o.isPlayer ? 'FIRE! She has set us alight' : 'She is alight!', o.isPlayer ? 'bad' : 'good rake', _v.set(o.pos.x, o.mastH, o.pos.z).clone());
+      o.fire++; o.fireT = 11;
+    }
+    if ((f.cutT += dt) >= FIRESHIP.cut + FIRESHIP.cutSlow * (1 - o.crewR)) {
+      unlash(f);
+      if (o.isPlayer && !G.fast) toast('Cut free! Now get clear of her before the fire reaches her powder', 'good', 4000);
+    }
+  }
+}
+function unlash(f) {
+  const o = f.lashed; if (!o) return;
+  f.lashed = null; if (o.lashedBy === f) o.lashedBy = null;
+  // a shove off with the sweeps: she drifts away from you
+  const dx = f.pos.x - o.pos.x, dz = f.pos.z - o.pos.z, d = Math.hypot(dx, dz) || 1;
+  f.pos.x += (dx / d) * 2; f.pos.z += (dz / d) * 2; f.speed = 1;
+}
+// burning down: a crippled fireship is fired where she lies, and a lit one goes up when the fire finds her powder
+function fireships(dt) {
+  for (const s of G.ships) {
+    if (!s.spec.fireship || s.out) continue;
+    if (s.litT == null) {
+      if (s.active && (s.sailR < FIRESHIP.cripple || s.crew < 2.5)) lightFireship(s, null, 'crippled');
+      continue;
+    }
+    s.fire = 3; s.fireT = 1e9;
+    if ((s.litT += dt) >= FIRESHIP.burn) {
+      // her blazing timbers fall on whatever lies near: the fire goes on among the shipping
+      for (const o of G.ships) if (o !== s && !o.out && !o.spec.fixed && sep(s, o) < FIRESHIP.blast * 0.6) { o.fire = Math.max(o.fire, 2); o.fireT = 11; }
+      shipOut(s, 'blown', 'burnt');
+    }
+  }
 }
 function collide(a, b) {
   if (!a || !b || a.sinking > 2 || b.sinking > 2 || a.spec.fixed || b.spec.fixed) return;
+  if (a.lashed === b || b.lashed === a) return; // a fireship's grapnels hold her alongside: lashes() keeps the pair
   const ra = a.spec.B * 0.55 + 0.4, rb = b.spec.B * 0.55 + 0.4;
   for (const ca of circles(a)) for (const cb of circles(b)) {
     const dx = cb[0] - ca[0], dz = cb[1] - ca[1], d = Math.hypot(dx, dz) || 0.01, ov = ra + rb - d;
@@ -393,7 +460,7 @@ function collide(a, b) {
     const nx = dx / d, nz = dz / d, rel = relSpeed(a, b);
     a.pos.x -= nx * ov * 0.5; a.pos.z -= nz * ov * 0.5; b.pos.x += nx * ov * 0.5; b.pos.z += nz * ov * 0.5;
     if (a.fire > 0 && b.fire === 0 && rng() < 0.02) { b.fire = 1; b.fireT = 11; } else if (b.fire > 0 && a.fire === 0 && rng() < 0.02) { a.fire = 1; a.fireT = 11; }
-    if (a.side !== b.side) { fireTrain(a, b); fireTrain(b, a); }
+    if (a.side !== b.side) { if (!b.spec.fixed) lightFireship(a, b, 'hooked'); if (!a.spec.fixed) lightFireship(b, a, 'hooked'); }
     if (a.ramCd <= 0 && rel > COLLIDE.min && (G.state === 'battle' || G.state === 'boarding')) {
       a.ramCd = b.ramCd = 1.6;
       a.hull -= a.hullMax * COLLIDE.ship * rel; b.hull -= b.hullMax * COLLIDE.ship * rel; a.speed *= 0.6; b.speed *= 0.6;
@@ -489,6 +556,7 @@ function startScenario(def, c) {
     wind: (dir, str) => world.setWind(dir, str),
     addZone: (z) => { sc.zones.push(z); drawZones(); },
     blow: (ship, why = 'reached') => shipOut(ship, 'blown', why),
+    light: (ship, why) => lightFireship(ship, null, why), // a fireship's crew fire her (at her mark)
     // things that happen during a fight: a ship arrives, a ship wakes up to you, a ship runs for it
     add: (d) => { const s = spawn(d); if (G.state === 'battle' && s.side !== G.player.side && !G.fast) floater('Sail ho!', 'rake', _v.set(s.pos.x, s.mastH, s.pos.z).clone()); return s; },
     wake: (id, msg) => { const s = S.by[id]; if (!s || !s.ai || !s.ai.idle) return; s.ai.idle = false; s.keepSail = false; if (s.anchored) s.weighT = 3; if (msg && !G.fast) toast(msg, 'bad', 3500); },
@@ -523,7 +591,7 @@ function startScenario(def, c) {
   for (const d of def.ships) spawn(d);
   // a blazing ship that fouls another passes the fire on; the blast of a powder ship hurts whatever is near
   sc.onOut = (s, how) => {
-    if (how === 'blown') for (const o of G.ships) { const d = sep(s, o); if (o !== s && !o.out && d < 70) { const hit = (s.spec.fixed ? 60 : 110) * (1 - d / 70); o.hull -= hit; if (o.isPlayer) toast(`Caught in the blast ${Math.round(d)} yd off: it tore away ${Math.round((100 * hit) / o.hullMax)}% of the hull. Keep 70 yd from a ship that may go up.`, 'bad', 6000); } }
+    if (how === 'blown') { const R = s.spec.fireship ? FIRESHIP.blast : 70, H = s.spec.fireship ? FIRESHIP.blastHull : s.spec.fixed ? 60 : 110; for (const o of G.ships) { const d = sep(s, o); if (o !== s && !o.out && d < R) { const hit = H * (1 - d / R); o.hull -= hit; if (o.isPlayer) toast(`Caught in the blast ${Math.round(d)} yd off: it tore away ${Math.round((100 * hit) / o.hullMax)}% of the hull. Keep ${R} yd from a ship that may go up.`, 'bad', 6000); } } }
     if (def.onOut) def.onOut(s, how, S);
     if (c.onOut) c.onOut(s, how);
   };
@@ -570,11 +638,11 @@ function beginBattle() {
   G.rec.battleStart();
 }
 // A ship leaves the fight: sunk (her hull gone: nobody strikes), taken by boarding, blown up, run off, or (a battery) silenced.
-// why: for a ship that blows up, what set her off ('fire' in her magazine, 'train' fired by a fireship's crew when she runs
-// boarded, 'reached' for a fireship at her mark), so the message can say so
+// why: for a ship that blows up, what set her off ('fire' in her magazine, 'burnt' for a lit fireship whose fire has
+// reached her powder, 'reached' for one blown at her mark), so the message can say so
 function shipOut(s, how, why) {
   if (s.out) return;
-  s.out = how; s.grapple = 0;
+  s.out = how; s.grapple = 0; if (s.lashed) unlash(s); if (s.lashedBy) unlash(s.lashedBy);
   if (s.side !== G.player.side) G.lastOut = { s, how };
   const foe = s.side !== G.player.side, near = !G.fast;
   if (how === 'sunk') { s.sinking = Math.max(s.sinking, 0.01); if (foe) G.stats.sunk++; }
@@ -589,7 +657,7 @@ function shipOut(s, how, why) {
   if (near && s !== G.player) {
     const silenced = { dismounted: 'is silenced: her last gun is dismounted', garrison: 'is silenced: too few gunners left to serve the guns' }[s.silenced] || (s.isFort ? 'is stormed and silenced' : 'is silenced');
     const msg = { sunk: 'is going down!', struck: 'strikes — a floating wreck', captured: foe ? 'is yours!' : 'has been taken!', silenced, blown: 'blows up!', fled: 'has run for it, out of the fight', escaped: 'has got away!' }[how];
-    const cause = how !== 'blown' ? '' : why === 'train' ? 'Her crew fired the train and took to the boat: ' : why === 'reached' ? 'Her people fire the train at the mole: ' : why === 'fire' ? (s.isFort || s.spec.fixed ? 'The fire reaches the powder room: ' : 'The fire reaches her magazine: ') : '';
+    const cause = how !== 'blown' ? '' : why === 'burnt' ? 'The fire reaches her powder: ' : why === 'reached' ? 'Her people fire her at the mole: ' : why === 'fire' ? (s.isFort || s.spec.fixed ? 'The fire reaches the powder room: ' : 'The fire reaches her magazine: ') : '';
     toast(`${cause}${s.name} ${msg}`, foe && how !== 'escaped' ? 'big' : 'bad', cause ? 5500 : 4000); sfx.horn(foe && how !== 'escaped');
   }
   if (G.sc.onOut) G.sc.onOut(s, how);
@@ -597,14 +665,13 @@ function shipOut(s, how, why) {
 function fates() {
   for (const s of G.ships) {
     if (s.out || s === G.player) continue;
-    if (s.fuseT != null && (s.fuseT -= G.dtNow) <= 0) { shipOut(s, 'blown', 'train'); continue; }
     if (s.isFort) {
       // a fort: its last gun dismounted or its garrison spent (fort.js)
       const why = s.silencedBy();
       if (why) { s.silenced = why; shipOut(s, 'silenced'); continue; }
     } else if (s.hull <= 0) { shipOut(s, 'sunk'); continue; }
     // powder: a fire in a magazine ends things at once
-    if (s.spec.magazine && s.fire > 0 && s.fuseT == null) { // (a train already fired goes off on its own time)
+    if (s.spec.magazine && s.fire > 0 && s.litT == null) { // (a fireship once lit goes up on her own time: fireships())
       // say so the first time: a fire aboard her is a fire near her powder
       if (!s.magWarned && !G.fast) { s.magWarned = true; floater(s.isFort || s.spec.fixed ? 'Fire! Near the powder' : 'Fire near her powder!', 'rake', _v.set(s.pos.x, (s.mastH || s.spec.D + 8), s.pos.z).clone()); }
       if (rng() < s.spec.magazine * s.fire * G.dtNow) shipOut(s, 'blown', 'fire');
@@ -640,7 +707,8 @@ function runAI(dt) {
     }
     if (s.ai.idle) { s.input.turn = 0; if (s.spec.oars) { s.oar = 0; s.sprint = false; } continue; } // lying on station, not yet roused
     if (s.ai.goTo) {
-      steerTo(s, s.ai.goTo[0], s.ai.goTo[1], world);
+      const to = s.spec.fireship ? fireshipCourse(s, s.ai.goTo) : s.ai.goTo;
+      steerTo(s, to[0], to[1], world);
       if (s.spec.oars) { s.oar = 1; s.sprint = s.stamina > (s.sprint ? 0.1 : 0.45); }
       if (s.ai.flee && (Math.hypot(s.pos.x - s.ai.goTo[0], s.pos.z - s.ai.goTo[1]) < 60 || sep(p, s) > 650)) shipOut(s, 'fled');
       continue;
@@ -685,6 +753,7 @@ function battleUpdate(dt) {
   if (world.wind.next != null && !G.windCalled && G.mode === 'campaign' && CAMP.has('pilot') && Math.abs(world.wind.next) > 0.25) { G.windCalled = true; toast(`Pilot: “Wind’s about to shift, ${world.wind.next > 0 ? 'veering' : 'backing'}.”`, '', 3500); }
   if (world.wind.next == null) G.windCalled = false;
   worldNews(p);
+  fireships(dt);
   fates();
   if (p.hull <= 0) return endBattle('lost');
   const r = G.sc.check && G.sc.check(dt);
@@ -1105,6 +1174,7 @@ function update(dt) {
       collideIslands(s); shipEffects(s, dt); flushTally(s, dt);
     }
     if (live) for (let i = 0; i < ss.length; i++) for (let j = i + 1; j < ss.length; j++) if (!(bf && (ss[i] === p || ss[i] === bf) && (ss[j] === p || ss[j] === bf))) collide(ss[i], ss[j]);
+    if (live) lashes(dt);
     collideIslands(p); shipEffects(p, dt);
   }
   flushTally(p, dt);
@@ -1114,7 +1184,7 @@ function update(dt) {
 G.newAI = newAI;
 G.tick = (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); };
 G.world = world;
-G.api = { faces, showEnvoys, offersCard, endOffersCard, aiApi, nearest, startScenario, showLegCard: (h) => V.legCard(h), showTitle: () => showTitle(), clearShips, world, strengthOf: (x) => strength(x), restartSkirmish: () => restart(true), addShip, beginScenario, beginBattle, shipOut, setTarget, foesOf, sep, relSpeed, hideScreen: () => V.hideScreen(), showScreen: (h, c) => V.screen(h, c), setMode: (m) => V.mode(m), enterHarbor, snapCamera: () => V.snapCamera(), buildPlayer, moor, playerSpec, renderPort: () => V.renderPort(), get sfx() { return sfx; }, get fx() { return fx; }, floater, get store() { return store; }, cutGrapples, cutCost, grappleSpeed: (x) => grappleSpeed(x), hullSpec, updateAI, reach, inArc, hasGauge, strength: (s) => strength(s), rebuild: () => { V.dropShip(G.player); G.player = null; buildPlayer(true); }, fire, act, tap, keys, startBoarding, boardSwivel, endBattle, toast, showPort: () => showPort(), prize,
+G.api = { faces, showEnvoys, offersCard, endOffersCard, aiApi, nearest, startScenario, showLegCard: (h) => V.legCard(h), showTitle: () => showTitle(), clearShips, world, strengthOf: (x) => strength(x), restartSkirmish: () => restart(true), addShip, beginScenario, beginBattle, shipOut, setTarget, foesOf, sep, relSpeed, hideScreen: () => V.hideScreen(), showScreen: (h, c) => V.screen(h, c), setMode: (m) => V.mode(m), enterHarbor, snapCamera: () => V.snapCamera(), buildPlayer, moor, playerSpec, renderPort: () => V.renderPort(), get sfx() { return sfx; }, get fx() { return fx; }, floater, get store() { return store; }, cutGrapples, cutCost, FIRESHIP, grappleSpeed: (x) => grappleSpeed(x), hullSpec, updateAI, reach, inArc, hasGauge, strength: (s) => strength(s), rebuild: () => { V.dropShip(G.player); G.player = null; buildPlayer(true); }, fire, act, tap, keys, startBoarding, boardSwivel, endBattle, toast, showPort: () => showPort(), prize,
   dropShip: (s) => V.dropShip(s), selectAmmo, tryBoard, cycleTarget, kitOf, fitOf, roleOf, sid, update, readiness, boardState: () => ({ BOARD_RANGE, BOARD_SPEED, BOARD_SLOW: BOARD.slow, BOARD_BREAKS: BOARD.breaks }) };
 
 // Set the game going with a view (view.js in the browser) or none (a headless run). Call once.

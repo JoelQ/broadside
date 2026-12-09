@@ -216,7 +216,7 @@
           if (Math.hypot(me.pos.x - z.x, me.pos.z - z.z) < (step.r || 45)) { done(); continue; }
         } else if (step.kill) {
           const t = step.kill === 'all' ? foes.find((o) => !o.spec.fixed) || foes[0] : S.by[step.kill];
-          if (!t || t.out) { done(); continue; }
+          if (!t || t.out || t.lit) { done(); continue; } // (a fireship once fired is spent: stand clear of her)
           if (step.until && st.i < steps.length - 1 && met(step.until, me, t, st.t)) { done(); continue; }
         }
         break;

@@ -1,5 +1,5 @@
 import { shipSpec } from './fleet.js';
-import { STORY } from './story.js';
+import { STORY, NAMES } from './story.js';
 import { PLACES, narrowsCastles, KOULES, MOLE_HEAD, MOUTH, BASIN } from './maps.js';
 import { ribbon } from './shore.js';
 
@@ -366,35 +366,40 @@ const flagDuel = (attacker) => ({
     };
   },
 });
-// Venice: the fireships come in on the wind for the harbour mouth. Get out through it and stop them.
+// Venice: the Turks send fireships in on the wind through the harbour mouth, for the galleys and merchantmen moored
+// inside the eastern mole. Get out through the mouth and stop them before they reach the moorings. A fireship holds
+// her course for the shipping and never turns aside for you, but her grapnels catch whatever she touches.
+const MOORINGS = [['galley', 'galley1', 150, 182, 2.0], ['merchantman', 'powder', 196, 205, 2.3], ['galley', 'galley2', 232, 245, 2.6], ['merchantman', 'friends', 250, 300, 2.9]];
 const sortie = {
   title: 'The sortie',
   build(c) {
-    const mole = [MOUTH[0], MOUTH[1] - 30];
-    const fs = [[-200, -720], [0, -800], [210, -700]];
+    const fs = [[-200, -720], [0, -800], [210, -700]], mid = [205, 235], own = NAMES.venice;
     return {
       env: 'dusk', wind: { dir: 1.2, str: 1, steady: true }, ...PLACES.candia(),
       player: { x: BASIN[0] + 10, z: BASIN[1] - 60, h: PI, speed: 7 },
-      zones: [{ name: 'mole', x: mole[0], z: mole[1], r: 55, color: 0xff6a5a }],
+      zones: [{ name: 'moorings', x: mid[0], z: mid[1], r: 110, color: 0xff6a5a }],
       ships: [
-        ...fs.map(([x, z], i) => ({ id: 'fs' + i, spec: shipSpec('sloop', c.foe, 'Fireship', 'poor', { guns: 0, bow: { n: 1, cal: 0, arc: 0.2 }, magazine: 0.3, fuse: 5, speed: 7, stock: {} }), side: 1, x, z, h: 0, o: { crew: 0.3, goTo: mole, sail: 3 } })),
+        ...fs.map(([x, z], i) => ({ id: 'fs' + i, spec: shipSpec('sloop', c.foe, 'Fireship', 'poor', { cls: 'Fireship', fireship: true, guns: 0, bow: undefined, magazine: 0.3, speed: 7, sailCol: 0x8c7d63, stock: {} }), side: 1, x, z, h: 0, o: { crew: 0.3, goTo: [MOUTH[0], MOUTH[1] + 20], sail: 3 } })),
         { id: 'escort', spec: shipSpec('galliot', c.foe, c.names.galley1, 'line'), side: 1, x: 60, z: -520, h: 0 },
+        ...MOORINGS.map(([hull, name, x, z, h], i) => ({ id: 'moored' + i, spec: shipSpec(hull, 'venice', name === 'friends' ? own.friends[1] : own[name], 'poor'), side: 0, x, z, h, o: { crew: 0.25, idle: true } })),
       ],
       focus: 'fs1',
-      objective: () => { const S = c.S; if (!S) return ''; return `Fireships are coming in on the wind for the harbour mouth. Get out and stop at least two of the three — stopped: ${S.flag.stopped || 0} · got through: ${S.flag.through || 0}`; },
-      tip: 'They are packed with powder: fire is quickest. Do not be alongside when one goes up.',
+      objective: () => { const S = c.S; if (!S) return ''; return `Fireships are coming in on the wind for our ships moored inside the mole. Get out and stop at least two of the three before they reach them — stopped: ${S.flag.stopped || 0} · reached the moorings: ${S.flag.through || 0}`; },
+      tip: 'Shoot away her canvas or set her alight before she arrives, or board her while her crew are still aboard. Keep off her bows: her grapnels hold whatever she touches.',
       check: (S) => {
         let stopped = 0, through = 0;
         for (let i = 0; i < 3; i++) {
           const f = S.by['fs' + i];
-          if (!f.out && Math.hypot(f.pos.x - mole[0], f.pos.z - mole[1]) < 55) { S.blow(f); f.reached = true; }
-          if (f.reached) through++; else if (f.out) stopped++;
+          // through: fired against one of the moored ships, or burnt or blown among them. Stopped: sunk, taken, or fired
+          // or blown short of them, or spent on you
+          if (f.end == null && (f.out || f.lit)) f.end = f.out === 'captured' || f.out === 'sunk' || (f.prey && f.prey.isPlayer) ? 'stopped' : (f.prey && !f.prey.isPlayer) || Math.hypot(f.pos.x - mid[0], f.pos.z - mid[1]) < 110 ? 'through' : 'stopped';
+          if (f.end === 'through') through++; else if (f.end) stopped++;
         }
         S.flag.stopped = stopped; S.flag.through = through;
         return through >= 2 ? 'failed' : stopped >= 2 ? 'won' : null;
       },
-      winText: (S) => `${S.flag.stopped} of the 3 fireships stopped short of the mole`,
-      failText: 'The harbour mouth is burning',
+      winText: (S) => `${S.flag.stopped} of the 3 fireships stopped short of the moorings`,
+      failText: 'The ships in the harbour are burning',
     };
   },
 };

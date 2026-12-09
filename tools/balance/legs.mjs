@@ -66,6 +66,7 @@ export const LEGS = [
     guns: ['fs1', 'fs0', 'fs2'].map((k) => ({ kill: k, move: 'duel', ammo: 'round' })),
     burn: ['fs1', 'fs0', 'fs2'].map((k) => ({ kill: k, move: 'duel', ammo: 'fire' })),
     board: ['fs1', 'fs0', 'fs2'].map((k) => ({ kill: k, move: 'duel', ammo: 'grape', board: 'rush' })),
+    chain: ['fs1', 'fs0', 'fs2'].map((k) => ({ kill: k, move: 'duel', ammo: 'chain' })), // shoot her canvas away and her crew fire her where she lies
   } },
   { name: 'm5V The flagship', mission: 'm5', leg: 2, side: V, routes: { guns: [{ kill: 'flag', move: 'duel', ammo: 'round' }], kite: [{ kill: 'flag', move: 'kite', ammo: 'round' }], hug: [{ kill: 'flag', move: 'hug', ammo: 'round' }], burn: [{ kill: 'flag', move: 'kite', ammo: 'fire' }], prep: [{ kill: 'flag', move: 'duel', ammo: 'combo', board: 'odds' }] } },
 ];

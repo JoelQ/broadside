@@ -29,7 +29,45 @@ export class ShipView {
       w.add(spar, cloth); w.visible = false; this.group.add(w); this.wreck = w;
     }
     this.lost = 0;
+    // a fireship's grapnel chains, drawn to the ship she holds while she holds her
+    if (ship.spec.fireship) {
+      const n = this.model.hooks.length, geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+      this.chains = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x15110e }));
+      this.chains.visible = false; this.chains.frustumCulled = false; this.group.add(this.chains);
+    }
   }
+  // a fireship's crew take to the boat once she is fired, and pull away from her upwind, clear of the blaze
+  fireshipSync(dt, world) {
+    const s = this.ship, boat = this.model.boat;
+    if (s.litT != null && !this.boatLoose && boat && this.group.parent) {
+      this.group.parent.attach(boat); this.boatLoose = boat; boat.userData.crew.visible = true; this.boatT = 0;
+      const up = world.wind.dir + Math.PI, side = Math.sign(Math.sin(up - s.heading)) || 1;
+      this.boatDir = s.heading + side * 1.2; // off her quarter, on the windward side
+      boat.rotation.set(0, this.boatDir, 0);
+    }
+    if (this.boatLoose) {
+      const b = this.boatLoose, t = (this.boatT += dt), v = t < 1 ? t * 3 : 3;
+      b.position.x += Math.sin(this.boatDir) * v * dt; b.position.z += Math.cos(this.boatDir) * v * dt;
+      b.position.y = world.height(b.position.x, b.position.z) * 0.85;
+      for (const m of b.children[1] ? [b.children[1]] : []) m.rotation.x = Math.sin(t * 3) * 0.04;
+      if (t > 45) { b.visible = false; }
+    }
+    const c = this.chains, o = s.lashed;
+    c.visible = !!o;
+    if (o) {
+      const a = c.geometry.attributes.position, hk = this.model.hooks, side = Math.sign(o.toLocal(s.pos).x || 1);
+      const inv = new THREE.Matrix4().copy(this.group.matrixWorld).invert(), w = new THREE.Vector3();
+      hk.forEach((h, i) => {
+        a.setXYZ(i * 2, h[0], h[1], h[2]);
+        const zz = (i / Math.max(1, hk.length - 1) - 0.5) * o.spec.L * 0.6;
+        const pw = o.toWorld({ x: -side * 0 + side * o.spec.B * 0.45, y: o.spec.D + 2.5 + (i % 2) * 3, z: zz }, w);
+        w.set(pw.x, pw.y, pw.z).applyMatrix4(inv); a.setXYZ(i * 2 + 1, w.x, w.y, w.z);
+      });
+      a.needsUpdate = true;
+    }
+  }
+  dispose() { if (this.boatLoose && this.boatLoose.parent) this.boatLoose.parent.remove(this.boatLoose); }
   // the falling mast hits the water: gone, and the wreck alongside takes its place
   endFall() {
     const f = this.falling; if (!f) return;
