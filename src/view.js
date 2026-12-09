@@ -412,14 +412,18 @@ function updatePips(p, battle) {
     if (!show) { if (s.pip) s.pip.style.display = 'none'; continue; }
     if (!s.pip) { s.pip = document.createElement('div'); s.pip.innerHTML = '<b></b><div class="h"><i></i></div><div class="st"><i></i></div>'; box.appendChild(s.pip); s.pip.onclick = () => { if (s.side !== p.side && s.active) { A.setTarget(s); sfx.ui(); } }; }
     const q = project(_l.set(s.pos.x, s.y + s.mastH + 4, s.pos.z)), el = s.pip;
-    if (q.behind || q.x < 0 || q.x > VW || q.y < 0 || q.y > VH) { el.style.display = 'none'; continue; }
-    el.style.display = ''; el.className = 'pip ' + (!s.active ? 'out' : s.side === p.side ? 'friend' : 'foe');
+    const run = s.active && s.ai && s.ai.flee; // a ship running out of the fight stays on the screen's edge until she is gone
+    if (q.behind || q.x < 0 || q.x > VW || q.y < 0 || q.y > VH) {
+      if (!run) { el.style.display = 'none'; continue; }
+      q.x = clamp(q.behind ? VW - q.x : q.x, 70, VW - 70); q.y = clamp(q.behind ? VH - 90 : q.y, 110, VH - 90);
+    }
+    el.style.display = ''; el.className = 'pip ' + (!s.active ? 'out' : s.side === p.side ? 'friend' : 'foe') + (run ? ' run' : '');
     el.style.transform = `translate(-50%,-100%) translate(${q.x}px,${q.y}px)`;
-    if (hudTick % 4 === 0) { el.firstChild.textContent = s.name + (!s.active ? (s.out === 'captured' ? ' · taken' : s.out === 'silenced' ? ' · silenced' : ' · struck') : s.aground > 0 ? ' · aground' : ''); el.querySelector('i').style.width = (s.isFort ? s.gunsR : s.hullR) * 100 + '%'; oarBar(el.querySelector('.st'), s); }
+    if (hudTick % 4 === 0) { el.firstChild.textContent = s.name + (!s.active ? (s.out === 'captured' ? ' · taken' : s.out === 'silenced' ? ' · silenced' : ' · struck') : run ? ` · running, ${Math.round(sep(p, s))} yds` : s.aground > 0 ? ' · aground' : ''); el.querySelector('i').style.width = (s.isFort ? s.gunsR : s.hullR) * 100 + '%'; oarBar(el.querySelector('.st'), s); }
   }
 }
 function updateHUD(dt) {
-  const { BOARD_SPEED, BOARD_SLOW } = A.boardState();
+  const { BOARD_SPEED } = A.boardState();
   const p = G.player, e = G.enemy, battle = G.state === 'battle', foes = foesOf(p);
   const dist = e ? sep(p, e) : 1e9;
   for (const s of G.ships) placeArcs(s, battle && s.active && (s === p || s.spec.fixed || sep(p, s) < 420));
@@ -436,7 +440,7 @@ function updateHUD(dt) {
   const boardable = e && e.side !== p.side && !e.sinking && (e.active || G.sc.boardWrecks) && e.out !== 'captured';
   boardRing.visible = battle && boardable && dist < 190 && G.boardCd <= 0;
   if (boardRing.visible) {
-    const inside = dist < BOARD_RANGE, ready = inside && relSpeed(p, e) < BOARD_SPEED && e.speed < BOARD_SLOW * p.spec.mods.boardSpeed;
+    const inside = dist < BOARD_RANGE, ready = inside && relSpeed(p, e) < BOARD_SPEED && e.speed < A.grappleSpeed(p);
     boardRing.position.set(e.pos.x, 1.5, e.pos.z);
     boardRing.material.color.set(ready ? 0x7fff7a : inside ? 0xffb04a : 0xffffff);
     boardRing.material.opacity = ready ? 0.6 + 0.25 * Math.sin(G.t * 9) : inside ? 0.55 : 0.28;
@@ -540,8 +544,8 @@ function updateHUD(dt) {
   const near = dist < BOARD_RANGE, slow = relSpeed(p, e) < BOARD_SPEED, warn = !!G.grappler;
   const odds = strength(p) / (strength(e) || 1), o = tag.querySelector('.o');
   const shaken = readiness(e) < 0.8 ? (e.fire > 0 ? (e.isFort ? ' · the garrison fighting fire' : ' · her crew fighting fire') : ' · her crew at the pumps') : '';
-  const fast = e.speed >= BOARD_SLOW * p.spec.mods.boardSpeed;
-  o.textContent = battle && boardable && dist < 170 ? `Board: ${Math.round(strength(p))} v ${Math.round(strength(e))}${fast ? ' · too fast to grapple, slow her' : near && !slow ? ' · match her speed' : shaken}` : '';
+  const gs = A.grappleSpeed(p), fast = e.speed >= gs;
+  o.textContent = battle && boardable && dist < 170 ? `Board: ${Math.round(strength(p))} v ${Math.round(strength(e))}${fast ? ` · she makes ${e.speed.toFixed(1)} kn: grapples hold under ${gs.toFixed(1)}` : near && !slow ? ' · match her speed' : shaken}` : '';
   o.className = 'o ' + (odds > 1.15 ? 'good' : odds > 0.87 ? '' : 'bad');
   const go = $('boardGo');
   go.classList.toggle('hidden', !(battle && (G.canBoard || warn)));

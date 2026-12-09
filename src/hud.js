@@ -49,7 +49,7 @@ function gunRate(s) {
 }
 export function forecast(p, e) {
   if (!p || !e || !e.active) return null;
-  const herHull = Math.max(1, e.hull - (e.spec.noStrike || e.isFort ? 0 : 0.15 * e.hullMax)); // she strikes at 15%
+  const herHull = Math.max(1, e.hull); // she fights until it is gone
   const tMe = herHull / (gunRate(p) || 1e-6), tHer = Math.max(1, p.hull) / (gunRate(e) || 1e-6);
   const g = e.isFort ? null : tHer / (tMe + tHer); // over 0.5: you sink her first
   // Boarding: the deck fight's own tug (game.js: each side's strength is crew x melee x readiness)
