@@ -43,7 +43,7 @@ export function buildFortModel(spec) {
   S.bar([0, H + 2.6, -R * 0.2], [0, mastH, -R * 0.2], 0.16, 0x74522f, 5, 0.1);
   group.add(S.mesh());
   const fw = 5, fg = new THREE.PlaneGeometry(fw, fw * 0.58, 8, 2); fg.translate(fw / 2, 0, 0);
-  const flag = new THREE.Mesh(fg, new THREE.MeshLambertMaterial({ map: flagTexture(spec), side: THREE.DoubleSide }));
+  const flag = new THREE.Mesh(fg, new THREE.MeshLambertMaterial({ map: flagTexture(spec), side: THREE.DoubleSide, alphaTest: 0.5 }));
   flag.position.set(0, mastH - fw * 0.29, -R * 0.2);
   group.add(flag);
   return { group, yards: [], sails: [], booms: [], flag, muzzles, guns, mats: null, decks: [], oars: null, mastH };
