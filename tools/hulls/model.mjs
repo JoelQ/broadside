@@ -9,6 +9,7 @@
 //   node tools/hulls/model.mjs --ratio fit    # fit the ratio to today's numbers instead
 //   node tools/hulls/model.mjs --ratios 1,1.5,2,3   # the ratios compared in the sweep table
 //   SRC=<checkout> node tools/hulls/model.mjs   # another version's src/
+//   GHOST=<checkout> node tools/hulls/model.mjs # draw that version's hulls faintly underneath, with arrows to where they moved
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -54,6 +55,13 @@ const ships = Object.entries(HULLS).map(([id, h]) => ({
   stat: { speed: h.speed / B.speed, turn: h.turn / B.turn, hull: h.hull / B.hull, draft: h.D / B.D },
   wind: { point: h.point || 0, windage: h.windage ?? 1, grip: h.grip ?? 1 },
 }));
+// GHOST: another version's hulls, placed the same way (relative to its own brig), to show what a change moved
+const ghost = process.env.GHOST ? await (async () => {
+  const gsrc = resolve(join(process.env.GHOST, 'src'));
+  const G = (await import(pathToFileURL(join(gsrc, 'fleet.js')))).HULLS, GS = await import(pathToFileURL(join(gsrc, 'ship.js')));
+  const gb = (h) => h.guns * GS.CAL[h.cal ?? 1].dmg + (h.bow ? h.bow.n * GS.CAL[h.bow.cal ?? h.cal ?? 1].dmg : 0);
+  return Object.fromEntries(Object.entries(G).map(([id, h]) => [id, { h, guns: gb(h) / gb(G.brig), crew: h.crew / G.brig.crew, mass: GS.massOf(h) / GS.massOf(G.brig) }]));
+})() : null;
 const fitted = ships.filter((s) => s.role === 'model' || s.role === 'baseline');
 
 // Mass = 1 + a (guns - 1) + c (crew - 1), least squares through the brig.
@@ -147,6 +155,15 @@ for (const g of [0.25, 0.5, 1, 2, 4]) svg += `<line x1="${X(g)}" y1="${m.t}" x2=
 for (const c of [0.5, 1, 2, 4]) svg += `<line x1="${m.l}" y1="${Y(c)}" x2="${W - m.r}" y2="${Y(c)}" class="grid"/><text x="${m.l - 8}" y="${Y(c) + 4}" text-anchor="end">${c}</text>`;
 svg += `<text x="${(m.l + W - m.r) / 2}" y="${H - 10}" text-anchor="middle" class="ax">Guns: broadside weight, brig = 1 (each step doubles)</text>`;
 svg += `<text x="16" y="${(m.t + H - m.b) / 2}" text-anchor="middle" class="ax" transform="rotate(-90 16 ${(m.t + H - m.b) / 2})">Crew, brig = 1</text>`;
+if (ghost) {
+  svg += '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="arrow"/></marker></defs>';
+  for (const s of ships) {
+    const g = ghost[s.id]; if (!g) continue;
+    const gx = X(g.guns), gy = Y(g.crew), cx = X(s.guns), cy = Y(s.crew), d = Math.hypot(cx - gx, cy - gy);
+    svg += `<circle cx="${gx}" cy="${gy}" r="${R(g.mass)}" class="ghost r-${s.role}"/>`;
+    if (d > 4) { const k = Math.max(0, d - R(s.mass) - 3) / d; svg += `<line x1="${gx}" y1="${gy}" x2="${gx + (cx - gx) * k}" y2="${gy + (cy - gy) * k}" class="move" marker-end="url(#arr)"/>`; }
+  }
+}
 for (const s of ships) {
   const cx = X(s.guns), cy = Y(s.crew), cls = 'r-' + s.role;
   svg += `<circle cx="${cx}" cy="${cy}" r="${R(s.massModel)}" class="model ${cls}"/>`;
@@ -167,6 +184,7 @@ svg{width:100%;max-width:${W}px;height:auto;display:block}
 svg text{font-size:12px;fill:var(--soft)}svg .ax{fill:var(--ink);font-weight:600}svg .name{fill:var(--ink);font-weight:700;font-size:13px}
 .grid{stroke:var(--rule)}.ship{fill:color-mix(in srgb,var(--ink) 12%,transparent);stroke:var(--ink);stroke-width:2}
 .zone{fill:color-mix(in srgb,var(--acc) 7%,transparent);stroke:color-mix(in srgb,var(--acc) 35%,transparent)}.zone.out{stroke:var(--acc);stroke-width:2}svg .zl{fill:var(--acc);font-size:12px;font-weight:600}
+.ghost{fill:none;stroke:var(--soft);stroke-width:1.5;stroke-dasharray:2 3}.move{stroke:var(--ink);stroke-width:1.5}.arrow{fill:var(--ink)}
 .model{fill:none;stroke:var(--acc);stroke-width:1.5;stroke-dasharray:5 4}
 .ship.r-baseline{stroke:var(--acc)}.ship.r-outside,.model.r-outside{opacity:.35}.name.r-outside{fill:var(--soft)}
 .scroll{overflow-x:auto}table{border-collapse:collapse;margin:8px 0 24px}th,td{padding:6px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
@@ -180,6 +198,12 @@ ${RATIO ? `That ratio is a design choice (${RATIO === DEFAULT_RATIO ? 'the defau
 The great ship is the boss: judged against the line, not fitted to it. The galley and galliot get their way from oars and sit outside the model (greyed).</p>
 ${svg}
 <p><small>Shaded: each hull's identity zone. Solid circle: her mass. Dashed ring: the mass her guns and crew predict. A solid circle inside its ring is lighter than she should be.</small></p>
+${ghost ? (() => {
+  const keys = ['guns', 'cal', 'crew', 'hull', 'sails', 'reload', 'speed', 'turn', 'melee', 'oars', 'sprint', 'drain', 'grapple'];
+  const val = (h, k) => (k === 'cal' ? ['light', 'medium', 'heavy'][h.cal ?? 1] : h[k] ?? '');
+  const rowsC = ships.map((s) => { const g = ghost[s.id]; if (!g) return ''; const h = HULLS[s.id]; const ch = keys.filter((k) => String(val(g.h, k)) !== String(val(h, k))); return ch.length ? `<tr class="r-${s.role}"><td>${esc(s.name)}</td><td style="text-align:left">${ch.map((k) => `${k} ${esc(val(g.h, k) === '' ? '(none)' : val(g.h, k))} &rarr; <b>${esc(val(h, k))}</b>`).join(', ')}</td></tr>` : ''; }).join('');
+  return `<h2>What changed</h2><p>Dotted rings and arrows on the chart: where each hull stood before (<code>${esc(process.env.GHOST)}</code>). Only guns and crew move a ship on the chart; the rest is listed here.</p><div class="scroll"><table><thead><tr><th>Hull</th><th style="text-align:left">Before &rarr; after</th></tr></thead><tbody>${rowsC || '<tr><td colspan="2">No hull numbers changed.</td></tr>'}</tbody></table></div>`;
+})() : ''}
 <h2>Identity and distinctness</h2>
 <p>Each hull must stay inside her zone, which pins down only what she is made of. Leaving it is allowed, but it changes who she is. Distances are in doublings of guns and crew; under ${MIN_DIST} two hulls are too alike.</p>
 <div class="scroll"><table><thead><tr><th>Hull</th><th>Identity</th><th>Guns zone</th><th>Crew zone</th><th>Guns</th><th>Crew</th><th>Zone</th></tr></thead><tbody>${ships.map((s) => { const z = ZONES[s.id]; const r2 = ([lo, hi]) => `${lo || 0}&ndash;${hi === Infinity ? '' : hi}`; return `<tr class="r-${s.role}"><td>${esc(s.name)}</td><td>${z ? esc(z.label) : 'outside the model'}</td><td>${z ? r2(z.guns) : ''}</td><td>${z ? r2(z.crew) : ''}</td><td>${s.guns.toFixed(2)}</td><td>${s.crew.toFixed(2)}</td><td class="${s.zone === 'OUT' ? 'off' : ''}">${s.zone === 'in' ? 'inside' : s.zone === 'OUT' ? 'outside' : ''}</td></tr>`; }).join('')}</tbody></table></div>

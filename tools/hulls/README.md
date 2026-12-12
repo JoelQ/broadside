@@ -16,6 +16,7 @@ SRC=<checkout> node tools/hulls/model.mjs   # another version's src/
 node tools/hulls/model.mjs --ratio 2        # guns cost twice as much mass as crew (default 3)
 node tools/hulls/model.mjs --ratio fit      # fit the ratio to today's numbers instead
 node tools/hulls/model.mjs --ratios 1,2,4   # the ratios compared in the sweep table
+GHOST=<checkout> node tools/hulls/model.mjs  # that version's hulls drawn faintly underneath, arrows to where they moved, and a table of changed numbers
 ```
 
 **The ratio** (how much more mass guns cost than crew) is the model's one design choice. The default is 3: crew
