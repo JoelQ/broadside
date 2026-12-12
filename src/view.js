@@ -300,6 +300,21 @@ function coach(html) {
   el.innerHTML = html; el.classList.remove('hidden');
 }
 // ---------- camera ----------
+// At the helm the camera looks past your bow, swung a little toward her. When she has been off the screen for a few
+// seconds it turns to face her on its own, as V does, and goes back behind your ship once she is ahead of you again.
+// Not while you are looking round yourself (a drag), and V still chooses for good.
+function follow(c, p, e, dt, st) {
+  if (st !== 'battle' || !e.active || drag || Math.abs(c.yaw) > 0.05) { c.follow = false; c.offT = 0; return false; }
+  const q = project({ x: e.pos.x, y: 4, z: e.pos.z }), off = q.behind || q.x < 0 || q.x > VW || q.y < 0 || q.y > VH;
+  c.offT = off ? (c.offT || 0) + dt : 0;
+  if (!c.follow && c.offT > 2.5) { c.follow = true; c.backT = 0; }
+  if (c.follow) {
+    const rel = wrap(Math.atan2(e.pos.x - p.pos.x, e.pos.z - p.pos.z) - p.heading);
+    c.backT = Math.abs(rel) < 1.0 ? c.backT + dt : 0;
+    if (c.backT > 2) c.follow = false;
+  }
+  return c.follow;
+}
 function updateCamera(dt) {
   const c = G.cam, p = G.player, e = G.enemy, st = G.state;
   const center = _m.set(p.pos.x, 7, p.pos.z);
@@ -319,14 +334,14 @@ function updateCamera(dt) {
   } else if (G.focus === 'both' && e) {
     center.set((p.pos.x + e.pos.x) / 2, 5, (p.pos.z + e.pos.z) / 2);
     want = p.heading - (G.bd ? G.bd.side : 1) * Math.PI / 2 + c.yaw; dist = 30 + (p.spec.L + e.spec.L) * 0.38; pitch = 1.02; rate = 2.5;
-  } else if (c.mode === 'helm' && e) {
+  } else if (c.mode === 'helm' && e && !follow(c, p, e, dt, st)) {
     // behind your own ship, so left on screen is always port, but swung toward whichever side she is on
     const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1;
     const rel = wrap(Math.atan2(dx, dz) - p.heading), ease = clamp((3.0 - Math.abs(rel)) / 0.7, 0.2, 1);
     const lead = clamp(d * 0.18, 0, 40);
     center.x += (dx / d) * lead * ease; center.z += (dz / d) * lead * ease;
     want = p.heading + Math.PI + clamp(rel, -1.25, 1.25) * ease + c.yaw; dist *= clamp(1 + d / 420, 1.1, 1.75); pitch = c.pitch + 0.1; rate = 1.8;
-  } else if (c.mode === 'combat' && e) {
+  } else if ((c.mode === 'combat' || c.follow) && e) {
     // stay behind the player on the line to the enemy, so she is always ahead of the lens
     const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1, lead = clamp(d * 0.28, 0, 70);
     center.x += (dx / d) * lead; center.z += (dz / d) * lead;
@@ -412,7 +427,7 @@ function updatePips(p, battle) {
   for (const s of G.ships) {
     const show = battle && s !== p && s !== G.enemy && !s.sinking && s.out !== 'blown' && (s.active || s.out === 'captured' || s.out === 'struck');
     if (!show) { if (s.pip) s.pip.style.display = 'none'; continue; }
-    if (!s.pip) { s.pip = document.createElement('div'); s.pip.innerHTML = '<b></b><div class="h"><i></i></div><div class="st"><i></i></div>'; box.appendChild(s.pip); s.pip.onclick = () => { if (s.side !== p.side && s.active) { A.setTarget(s); sfx.ui(); } }; }
+    if (!s.pip) { s.pip = document.createElement('div'); s.pip.innerHTML = '<b></b><div class="h"><i></i></div><div class="st"><i></i></div>'; box.appendChild(s.pip); s.pip.onclick = () => { if (s.side !== p.side && s.active) { A.pick(s); sfx.ui(); } }; }
     const q = project(_l.set(s.pos.x, s.y + s.mastH + 4, s.pos.z)), el = s.pip;
     const run = s.active && s.ai && s.ai.flee; // a ship running out of the fight stays on the screen's edge until she is gone
     if (q.behind || q.x < 0 || q.x > VW || q.y < 0 || q.y > VH) {
@@ -765,7 +780,7 @@ function tap(k) {
   if (k === 'm') return toast(sfx.toggleMute() ? 'Sound off' : 'Sound on', '', 1200);
   if (k === '?') k = 'h'; // help, by either key
   if ((k === 'v' || k === 'h') && !G.paused && G.state !== 'boarding') {
-    if (k === 'v') { G.cam.mode = G.cam.mode === 'helm' ? 'combat' : 'helm'; G.cam.yaw = 0; return toast(G.cam.mode === 'helm' ? 'Camera: at the helm' : 'Camera: facing the enemy', '', 1400); }
+    if (k === 'v') { G.cam.mode = G.cam.mode === 'helm' ? 'combat' : 'helm'; G.cam.yaw = 0; G.cam.follow = false; G.cam.offT = 0; return toast(G.cam.mode === 'helm' ? 'Camera: at the helm' : 'Camera: facing the enemy', '', 1400); }
     return $('help').classList.toggle('open');
   }
   A.tap(k);

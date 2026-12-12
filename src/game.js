@@ -157,8 +157,16 @@ function setTarget(e) {
 function cycleTarget() {
   const p = G.player, f = foesOf(p).sort((a, b) => sep(p, a) - sep(p, b));
   if (!f.length) return;
-  setTarget(f[(f.indexOf(G.enemy) + 1) % f.length]);
+  setTarget(f[(f.indexOf(G.enemy) + 1) % f.length]); G.picked = true; // yours now: the target stops following the fight
   toast(`Target: ${G.enemy.name}`, '', 1200);
+}
+// The target follows the fight: when another ship comes 120 yds nearer than the one you are watching, she becomes it,
+// unless you picked one yourself (T, or a click on her label). Played by hand only: the balance captains keep theirs.
+function followTarget(p, dt) {
+  if (G.picked || G.bot || G.auto || (G.retT = (G.retT || 0) - dt) > 0) return;
+  G.retT = 1;
+  const e = G.enemy, n = nearest(p, foesOf(p).filter((o) => !o.spec.fixed));
+  if (n && e && n !== e && sep(p, n) < sep(p, e) - 120) { setTarget(n); toast(`Target: ${n.name}`, '', 1200); }
 }
 function moor() {
   const p = G.player, b = BERTH;
@@ -530,7 +538,7 @@ function startScenario(def, c) {
   sc.onEnd = (o) => c.onEnd(o);
   if (def.winText) sc.winText = () => def.winText(S);
   aiApi.onCut = (s) => { S.flag.cut = true; if (s.side !== p.side) toast(`${s.name} cuts her cable!`, 'big', 3500); };
-  setTarget(def.focus ? S.by[def.focus] : nearest(p, foesOf(p)));
+  setTarget(def.focus ? S.by[def.focus] : nearest(p, foesOf(p))); G.picked = !!def.focus; // a leg's chosen target holds until she is out
   G.state = 'intro'; G.focus = 'enemy';
   V.legCard(c.card(def));
 }
@@ -551,7 +559,7 @@ function startIntro() {
   let a = p.heading + rand(-0.7, 0.7), tries = 0;
   do { e.pos.set(Math.sin(a) * 500, 0, Math.cos(a) * 500); a += 0.4; } while (tries++ < 16 && world.islands.some((i) => Math.hypot(i.x - e.pos.x, i.z - e.pos.z) < i.r + 60));
   e.heading = Math.atan2(-e.pos.x, -e.pos.z) + 0.5;
-  e.target = p; G.ai = e.ai; setTarget(e);
+  e.target = p; G.ai = e.ai; setTarget(e); G.picked = false;
   G.state = 'intro'; G.focus = 'enemy';
   G.saved = { hull: p.hull, sails: p.sails, crew: p.crew, stock: { ...p.stock } };
   V.intro(es);
@@ -654,6 +662,7 @@ function battleUpdate(dt) {
   const p = G.player;
   G.battleT += dt; G.stats.time += dt; G.dtNow = dt;
   retarget();
+  followTarget(p, dt);
   const e = G.enemy;
   if (G.bot) G.bot(p, e, dt); // test hook: a scripted helmsman
   else if (G.auto && e) updateAI(G.auto, p, e, world, dt, aiApi);
@@ -1114,7 +1123,7 @@ function update(dt) {
 G.newAI = newAI;
 G.tick = (dt, n = 1) => { for (let i = 0; i < n; i++) update(dt); };
 G.world = world;
-G.api = { faces, showEnvoys, offersCard, endOffersCard, aiApi, nearest, startScenario, showLegCard: (h) => V.legCard(h), showTitle: () => showTitle(), clearShips, world, strengthOf: (x) => strength(x), restartSkirmish: () => restart(true), addShip, beginScenario, beginBattle, shipOut, setTarget, foesOf, sep, relSpeed, hideScreen: () => V.hideScreen(), showScreen: (h, c) => V.screen(h, c), setMode: (m) => V.mode(m), enterHarbor, snapCamera: () => V.snapCamera(), buildPlayer, moor, playerSpec, renderPort: () => V.renderPort(), get sfx() { return sfx; }, get fx() { return fx; }, floater, get store() { return store; }, cutGrapples, cutCost, grappleSpeed: (x) => grappleSpeed(x), hullSpec, updateAI, reach, inArc, hasGauge, strength: (s) => strength(s), rebuild: () => { V.dropShip(G.player); G.player = null; buildPlayer(true); }, fire, act, tap, keys, startBoarding, boardSwivel, endBattle, toast, showPort: () => showPort(), prize,
+G.api = { faces, showEnvoys, offersCard, endOffersCard, aiApi, nearest, startScenario, showLegCard: (h) => V.legCard(h), showTitle: () => showTitle(), clearShips, world, strengthOf: (x) => strength(x), restartSkirmish: () => restart(true), addShip, beginScenario, beginBattle, shipOut, setTarget, pick: (s) => { setTarget(s); G.picked = true; }, foesOf, sep, relSpeed, hideScreen: () => V.hideScreen(), showScreen: (h, c) => V.screen(h, c), setMode: (m) => V.mode(m), enterHarbor, snapCamera: () => V.snapCamera(), buildPlayer, moor, playerSpec, renderPort: () => V.renderPort(), get sfx() { return sfx; }, get fx() { return fx; }, floater, get store() { return store; }, cutGrapples, cutCost, grappleSpeed: (x) => grappleSpeed(x), hullSpec, updateAI, reach, inArc, hasGauge, strength: (s) => strength(s), rebuild: () => { V.dropShip(G.player); G.player = null; buildPlayer(true); }, fire, act, tap, keys, startBoarding, boardSwivel, endBattle, toast, showPort: () => showPort(), prize,
   dropShip: (s) => V.dropShip(s), selectAmmo, tryBoard, cycleTarget, kitOf, fitOf, roleOf, sid, update, readiness, boardState: () => ({ BOARD_RANGE, BOARD_SPEED, BOARD_SLOW: BOARD.slow, BOARD_BREAKS: BOARD.breaks }) };
 
 // Set the game going with a view (view.js in the browser) or none (a headless run). Call once.

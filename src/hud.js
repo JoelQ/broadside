@@ -13,7 +13,7 @@ import { pointOfSail, wrap, AMMO } from './ship.js';
 // On a phone held sideways, with two thumbs: nothing to press along the top; the right thumb has FIRE with the four
 // shots fanned round it; the left thumb has the rudder with sail and camera above; rarer buttons sit higher.
 const $ = (id) => document.getElementById(id);
-let store = null, used = {}, hintNow = null, hintT = 0, offT = 0, sprintT = 0;
+let store = null, used = {}, sprintT = 0;
 let G, project, root = null, binds = [], objWas = '', objT = 0, clockWas = null;
 
 const pct = (v) => Math.max(0, Math.min(1, v)) * 100 + '%';
@@ -56,38 +56,36 @@ export function forecast(p, e) {
   const sp = G.api.strength(p), se = G.api.strength(e), b = sp / (sp + se || 1);
   return { g, gq: tHer / tMe, b, odds: sp / (se || 1) };
 }
-// ---- verbs that appear when they apply ----
-// One key hint at a time, in the chips under your ship, when the thing it does would help right now. Each retires
-// once you have used its key enough times (remembered between visits), so a captain who knows the game sees none.
-// A phone shows none: its buttons say what they do.
-const HINTS = [
-  // under oars: how to sprint (until she has sprinted)
-  { id: 'shift', n: 1, text: 'Hold <kbd>Shift</kbd> to sprint', when: (p) => p.spec.oars && !p.spent },
-  // she bears and the guns are loaded, but you have not fired yet this fight
-  { id: ' ', n: 3, text: '<kbd>Space</kbd> fires the side that bears', after: 3, when: (p) => !G.fired && G.state === 'battle' && p.sides.some((sd) => p.reload[sd] <= 0 && G.api.foesOf(p).some((o) => G.api.inArc(p, sd, o, 1.05))) },
-  // she has been off the screen a while: the camera that faces her
-  { id: 'v', n: 2, text: '<kbd>V</kbd> turns the camera to face her', after: 4, when: (p, e) => e && e.active && G.cam.mode !== 'combat' && offT > 4 },
-  // more than one foe, and the one you are watching is not the nearest
-  { id: 't', n: 2, text: '<kbd>T</kbd> picks the next target', after: 5, when: (p, e) => { const fs = G.api.foesOf(p); if (fs.length < 2 || !e) return false; const d = G.api.sep(p, e); return fs.some((o) => o !== e && G.api.sep(p, o) < d - 120); } },
-  // stopped in a calm with guns to bring round: the anchor and its spring
-  { id: 'g', n: 1, text: '<kbd>G</kbd> drops anchor: steadier guns', after: 8, when: (p) => !p.spec.oars && !p.anchored && !p.aground && G.world.wind.str < 0.3 && p.speed < 2 && G.battleT > 10 },
-];
+// ---- keys on the things they move ----
+// On a desktop each key is shown, small, on what it changes: Q / E on the arcs on the water (and Space on one that bears
+// and is loaded), W / S by the sail (and Shift on a galley's oars), T on her marker when there are others to pick, G by
+// the speed when she is slow enough to anchor. A label goes once its key has been used enough (remembered between
+// visits), so a captain who knows the game sees none. A phone shows none: its buttons say what they do.
+const SIDE_KEY = { port: 'q', stbd: 'e', bow: 'f', stern: 'c' };
+const knows = (k, n) => (used[k] || 0) >= n;
 function loadUsed(s) { store = s; try { used = JSON.parse(store.get('broadside.used') || '{}') || {}; } catch (e) { used = {}; } }
-function hint(p, e, dt, touch) {
-  // how long she has been off the screen (or behind the camera)
-  if (e && e.active) { const q = project({ x: e.pos.x, y: 4, z: e.pos.z }); const off = q.behind || q.x < 0 || q.x > innerWidth || q.y < 0 || q.y > innerHeight; offT = off ? offT + dt : 0; } else offT = 0;
-  if (touch || G.coach || !$('coach').classList.contains('hidden') || G.state !== 'battle') { hintNow = null; return null; } // never beside the coach
-  if (hintNow && ((used[hintNow.id] || 0) >= hintNow.n || !hintNow.when(p, e))) { hintNow = null; hintT = -3; } // done, or no longer applies: a pause before the next
-  hintT += dt;
-  // none showing, or one has been up for six seconds and one ahead of it in the list now applies (Space before G)
-  if ((!hintNow && hintT > 0) || (hintNow && hintT > 6)) {
-    for (const h of HINTS) {
-      if (h === hintNow) break;
-      if ((used[h.id] || 0) >= h.n || !h.when(p, e)) { h.t = 0; continue; }
-      if ((h.t = (h.t || 0) + dt) >= (h.after || 0)) { hintNow = h; hintT = 0; break; }
-    }
+const kb = (k) => `<kbd>${k === ' ' ? 'Space' : k === 'shift' ? 'Shift' : k.toUpperCase()}</kbd>`;
+function setHtml(el, h) { if (el.innerHTML !== h) el.innerHTML = h; el.style.display = h ? '' : 'none'; }
+function labels(p, e, touch) {
+  const battle = G.state === 'battle', on = battle && !touch;
+  // the arcs: a label off each side she has guns on, out on the water
+  for (const side of ['port', 'stbd', 'bow', 'stern']) {
+    const el = $('kl-' + side);
+    const bear = p.bat[side] && $(BAT_EL[side]).classList.contains('bear');
+    const h = !on || !p.bat[side] ? '' : [!knows(SIDE_KEY[side], 3) && kb(SIDE_KEY[side]), bear && !knows(' ', 4) && kb(' ')].filter(Boolean).join(' or ');
+    setHtml(el, h);
+    if (h) { const out = side === 'port' || side === 'stbd' ? p.spec.B / 2 + 34 : p.spec.L / 2 + 45; pin(el, p, side === 'port' ? -out : side === 'stbd' ? out : 0, side === 'bow' ? out : side === 'stern' ? -out : 0); }
   }
-  return hintNow;
+  // the sail (or the oars), beside the speed: W / S, Shift on a galley; G when she is slow enough to anchor
+  const oars = p.spec.oars;
+  const ks = !on ? [] : [
+    !knows('w', 2) || !knows('s', 2) ? `${kb('w')}${kb('s')} ${oars ? 'oars' : 'sail'}` : '',
+    oars && !p.spent && !used.shift ? `hold ${kb('shift')} sprint` : '',
+    !oars && !p.anchored && !p.spec.fixed && p.speed < 3 && !knows('g', 1) ? `${kb('g')} anchor` : '',
+  ].filter(Boolean);
+  setHtml($('kl-sail'), ks.join(' '));
+  // her marker: T, when there are others to choose from
+  setHtml($('tag').querySelector('.k'), on && e && G.api.foesOf(p).length > 1 && !knows('t', 2) ? `${kb('t')} next` : '');
 }
 const get = (d, path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), d);
 
@@ -96,7 +94,7 @@ const SHARED = `<div id="labMe" class="lab-float"><div id="labChips"></div><div 
   <div id="labTop"><div id="labSay" data-max="2"></div><div id="labAlert" data-max="1"></div></div><div id="labShot"></div><div id="labFan"></div>`;
 
 const RAIL = `<div id="labRail"><div class="cell me"><b class="nm" data-t="me.name"></b><div class="mbs">${rows('me')}</div></div>
-      <div class="cell spd"><div><b data-t="kn"></b> kn</div><div class="sailNm"></div><div id="labSails"></div></div>
+      <div class="cell spd"><div><b data-t="kn"></b> kn</div><div class="sailNm"></div><div id="labSails"><div id="kl-sail"></div></div></div>
       <div class="cell duel" id="labDuel"><div class="tw g"><span class="lb">Guns</span><div class="tug"><i></i><u></u></div><span class="vd"></span></div><div class="tw b"><span class="lb">Board</span><div class="tug"><i></i><u></u><u class="good"></u></div><span class="vd"></span></div></div>
       <div class="cell her"><div class="nm"><small class="ps" data-t="her.sailing"></small> <b data-t="her.name"></b></div><div class="mbs">${rows('her')}</div></div>
       <div id="labPort2"></div></div>`; // the chart, a porthole hanging off the band
@@ -151,8 +149,10 @@ export const HUD = {
     G = g; project = proj; G.hudForecast = forecast; // the balance tools check the forecast against fights
     loadUsed(g.view ? g.view.store || { get: () => null, set() {} } : { get: () => null, set() {} });
     build();
+    $('hud').insertAdjacentHTML('beforeend', ['port', 'stbd', 'bow', 'stern'].map((s) => `<div class="klab" id="kl-${s}"></div>`).join(''));
+    $('tag').insertAdjacentHTML('beforeend', '<div class="k"></div>');
   },
-  // a key the player pressed (view.js): the hints it answers retire once it has been used enough
+  // a key the player pressed (view.js): its labels go once it has been used enough
   used(k) {
     if (k === 'tab') k = 't';
     if (k === 'arrowup' || k === 'arrowdown' || k === 'shift') return; // Shift counts once she has really sprinted (frame)
@@ -161,7 +161,7 @@ export const HUD = {
   },
   // has the player ever used this key (view.js: the nudge towards H stops once H has been found)
   knows: (k) => (used[k] || 0) > 0,
-  forgetHints() { used = {}; hintNow = null; if (store) store.set('broadside.used', '{}'); }, // the playtest panel's reset  // where a toast goes (view.js): someone speaking, trouble, or small news
+  forgetHints() { used = {}; if (store) store.set('broadside.used', '{}'); }, // the playtest panel's reset  // where a toast goes (view.js): someone speaking, trouble, or small news
   box(el, cls) {
     if (!$('hud').classList.contains('m-battle')) { delete $('toasts').dataset.max; return $('toasts'); } // in port or a boarding: the plain stack
     if (el.classList.contains('said')) return $('labSay');
@@ -211,7 +211,7 @@ export const HUD = {
       const tag = $('tag'); tag.style.marginTop = ''; const r = tag.getBoundingClientRect();
       if (band && r.height && r.top < band + 4) tag.style.marginTop = band + 4 - r.top + 'px';
     }
-    const hn = hint(p, e, dt || 0, touch);
+    labels(p, e, touch);
     if (tick % 4) return;
     duel(p, e, dist);
     const hr = $('labRail').querySelector('.her .mr'); hr.style.display = e && e.isFort ? 'none' : ''; // a fort has no hull to show
@@ -221,11 +221,11 @@ export const HUD = {
       if (el.dataset.t) { const t = get(d, el.dataset.t) ?? ''; if (el.textContent !== String(t)) el.textContent = t; }
     }
     document.querySelectorAll('#lab .sailNm').forEach((el) => { if (el.textContent !== $('sailName').textContent) el.textContent = $('sailName').textContent; });
-    // what is wrong with her: chips (the rig has its own gauge, from main, beside them), then the one key hint that applies now
+    // what is wrong with her: chips (the rig has its own gauge, from main, beside them)
     sprintT = p.sprinting ? sprintT + 4 * (dt || 0) : 0; // tapping Shift is not holding it: count a sprint held for a second and a half
     if (sprintT > 1.5 && !used.shift) { used.shift = 1; if (store) store.set('broadside.used', JSON.stringify(used)); }
     const chips = [$('pos').textContent.replace('!', ''), ...$('pStatus').textContent.split(' · ')].filter(Boolean).map((t) => t.replace(/^At anchor.*/, 'At anchor: A / D swing her'));
-    const ch = chips.map((t) => `<span class="chip${/anchor/.test(t) ? '' : ' bad'}">${t}</span>`).join('') + (hn ? `<span class="chip hint">${hn.text}</span>` : '') + (d.gauge && !touch ? `<span class="chip ${d.gauge > 0 ? 'good' : 'worse'}">${d.gaugeTxt}</span>` : '') // a phone has no room: the floater says it when it changes;
+    const ch = chips.map((t) => `<span class="chip${/anchor/.test(t) ? '' : ' bad'}">${t}</span>`).join('') + (d.gauge && !touch ? `<span class="chip ${d.gauge > 0 ? 'good' : 'worse'}">${d.gaugeTxt}</span>` : '') // a phone has no room: the floater says it when it changes;
     if ($('labChips').innerHTML !== ch) $('labChips').innerHTML = ch;
     // the shot loaded: its name and reach, and whether she is inside it. Shot that would not reach her is dimmed
     const reach = (k) => p.range(k, p.sides[0]), far = (k) => e && e.active && dist > reach(k);
@@ -243,7 +243,10 @@ export const HUD = {
 #labMe{display:flex;flex-direction:column;align-items:center;gap:3px}
 #labChips{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;max-width:420px} #labChips:empty{display:none}
 .chip{font-size:12px;padding:1px 9px;border-radius:10px;background:rgba(8,14,22,.72);border:1px solid var(--line);text-shadow:none}
-.chip.hint{border-color:var(--brass);color:#ffe9b0} .chip kbd{font-size:11px;padding:0 4px}
+.klab{position:fixed;left:0;top:0;pointer-events:none;font-size:11px;color:var(--cream);opacity:.7;white-space:nowrap;text-shadow:0 1px 3px #000}
+.klab kbd,#kl-sail kbd,#tag .k kbd{font-size:11px;padding:0 4px}
+#labSails{display:flex;align-items:center;gap:6px} #kl-sail{order:2;font-size:11px;opacity:.7;white-space:nowrap} #tag .k{font-size:11px;opacity:.75;margin-top:1px}
+body.touch .klab,body.touch #kl-sail,body.touch #tag .k{display:none!important}
 .chip.bad{border-color:#e0685c;color:#ffc9c2;animation:clockpulse 1.2s ease-in-out infinite} .chip.good{border-color:#7fce7a;color:#c9f5c4} .chip.worse{border-color:#c98a5c;color:#ffd9bf}
 body.rail #rigTag{position:static;transform:none!important;width:170px;padding:3px 8px;border-radius:8px;background:rgba(8,14,22,.6)}
 body.rail #rigTag:not(.on){display:none}
