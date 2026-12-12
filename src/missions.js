@@ -55,7 +55,7 @@ const theRun = {
       player: { x: 330, z: -860, h: -0.3, speed: 8 },
       zones: [{ name: 'harbour', x: 36, z: 150, r: 60 }], // the harbour mouth, between the Koules and the mole battery
       ships: [
-        { id: 'picket', spec: shipSpec('galliot', c.foe, c.names.picket, 'line'), side: 1, x: 200, z: -420, h: PI },
+        { id: 'picket', spec: shipSpec('galliot', c.foe, c.names.picket, 'line'), side: 1, x: 200, z: -420, h: PI, o: { crew: 0.8 } }, // a picket's crew: fewer hands at the oars keep her sprint where the race was set
         { id: 'heavy', spec: shipSpec('merchantman', c.foe, c.names.heavy, 'line', { ai: { reckless: 0.8, range: 130 } }), side: 1, x: -100, z: -240, h: PI / 2, o: { idle: true } },
         { id: 'brig', spec: shipSpec('brig', c.foe, c.names.brig, 'line', { ai: { reckless: 0.8, range: 90 } }), side: 1, x: 170, z: -170, h: -PI / 2, o: { idle: true } },
       ],
