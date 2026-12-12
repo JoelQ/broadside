@@ -161,12 +161,16 @@ function cycleTarget() {
   toast(`Target: ${G.enemy.name}`, '', 1200);
 }
 // The target follows the fight: when another ship comes 120 yds nearer than the one you are watching, she becomes it,
-// unless you picked one yourself (T, or a click on her label). Played by hand only: the balance captains keep theirs.
+// unless you picked one yourself (T, or a click on her label). Never while you are working her: inside 200 yds, in
+// one of your arcs, or fired on in the last 10 s; and never twice within 8 s. Played by hand only: the balance
+// captains keep theirs.
 function followTarget(p, dt) {
   if (G.picked || G.bot || G.auto || (G.retT = (G.retT || 0) - dt) > 0) return;
   G.retT = 1;
   const e = G.enemy, n = nearest(p, foesOf(p).filter((o) => !o.spec.fixed));
-  if (n && e && n !== e && sep(p, n) < sep(p, e) - 120) { setTarget(n); toast(`Target: ${n.name}`, '', 1200); }
+  if (!n || !e || n === e || G.battleT - (G.switchT ?? -99) < 8) return;
+  if (e.active && (sep(p, e) < 200 || p.sides.some((sd) => inArc(p, sd, e, 1.05)) || G.battleT - (G.firedT ?? -99) < 10)) return;
+  if (sep(p, n) < sep(p, e) - 120) { setTarget(n); G.switchT = G.battleT; toast(`Target: ${n.name}`, '', 1200); }
 }
 function moor() {
   const p = G.player, b = BERTH;
@@ -259,7 +263,7 @@ function fire(ship, side) {
     ship.ammo = 'round';
     if (ship.isPlayer) toast(`Out of ${AMMO[ammo].long.toLowerCase()} — loading round shot`);
   }
-  if (ship.isPlayer) { G.stats.volleys++; G.shake = Math.max(G.shake, 0.5); G.fired = true; }
+  if (ship.isPlayer) { G.stats.volleys++; G.shake = Math.max(G.shake, 0.5); G.fired = true; G.firedT = G.battleT; }
   return true;
 }
 function launch(p) {
@@ -565,7 +569,7 @@ function startIntro() {
   V.intro(es);
 }
 function beginBattle() {
-  G.state = 'battle'; G.focus = 'player'; G.cam.yaw = 0; G.battleT = 0; G.fired = G.raked = G.canBoard = false; // canBoard is worked out each tick: don't let the last fight's stand until then
+  G.state = 'battle'; G.focus = 'player'; G.cam.yaw = 0; G.battleT = 0; G.fired = G.raked = G.canBoard = false; G.firedT = G.switchT = null; // canBoard is worked out each tick: don't let the last fight's stand until then
   for (const s of G.ships) { if (!s.anchored && !s.spec.fixed && !s.keepSail) s.sailLevel = TOP; if (G.mode === 'campaign' && s.v0 != null) s.speed = s.v0; }
   V.hideScreen(); V.mode('battle');
   retarget();

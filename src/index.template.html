@@ -95,6 +95,8 @@ kbd{font-family:ui-monospace,Menlo,monospace;font-size:.74em;background:rgba(255
 #tag .o{font:400 16px var(--head);letter-spacing:.5px;margin-top:2px} #tag .o:empty{display:none}
 #tag .arrow{display:none;width:0;height:0;border:9px solid transparent;border-left:15px solid #ff5b4a;margin:0 auto 2px;transform-origin:50% 50%}
 #tag.off .arrow{display:block} #tag.off .h,#tag.off .st{display:none}
+#tag .d{color:#ffd2ca;font-size:13px} #tag.off .d{display:inline-block;background:rgba(40,8,6,.82);border:1px solid #ff5b4a;border-radius:10px;padding:1px 9px}
+#tag.off .arrow{border-width:12px;border-left-width:20px} #tag.new{animation:tagnew .7s ease-out 2} @keyframes tagnew{50%{transform-origin:center;filter:brightness(1.8) drop-shadow(0 0 6px #ff5b4a)}}
 #tag .st,.pip .st{width:64px;height:3px;background:rgba(0,0,0,.55);border-radius:2px;overflow:hidden;margin:2px auto 0;display:none} #tag .st i,.pip .st i{display:block;height:100%;background:#9fd88a}
 #tag .st.on,.pip .st.on{display:block} #tag .st.spent i,.pip .st.spent i{background:#e07a5a} .pip .st{width:46px}
 #floaters{position:fixed;inset:0;pointer-events:none;overflow:hidden}

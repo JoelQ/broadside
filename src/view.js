@@ -107,6 +107,15 @@ windRing.visible = false; scene.add(windRing);
 // Around her: the ring you must be inside to board. White far off, amber when inside but passing too fast, green when ready.
 const boardRing = decal(new THREE.RingGeometry(BOARD_RANGE - 1.6, BOARD_RANGE, 72), 0xffffff, 0.3);
 boardRing.visible = false; scene.add(boardRing);
+// Your target, marked on the water: four red brackets round her (the boarding ring takes over once you are near), and
+// when she is off the screen a red chevron at your own ship's side pointing the way to her.
+const tgtMark = new THREE.Group();
+for (let i = 0; i < 4; i++) { const b = decal(new THREE.RingGeometry(0.86, 1, 10, 1, i * Math.PI / 2 + 0.42, 0.73), 0xff5b4a, 0.85); tgtMark.add(b); }
+tgtMark.visible = false; scene.add(tgtMark);
+const tgtPoint = new THREE.Group(), tgtArrow = decal(new THREE.ShapeGeometry(arrowShape), 0xff5b4a, 0.8);
+tgtPoint.add(tgtArrow); tgtArrow.scale.setScalar(0.85);
+tgtPoint.visible = false; scene.add(tgtPoint);
+let tgtWas = null, tgtFlash = 0;
 
 // ---------- toasts and floating numbers ----------
 function toast(text, cls = '', ms = 2600) {
@@ -474,6 +483,7 @@ function updateHUD(dt) {
   // marker on your target: pinned above her, or clamped to the screen edge with an arrow when out of view
   const tag = $('tag');
   tag.classList.toggle('hidden', !battle || !e);
+  if (!battle || !e) tgtMark.visible = tgtPoint.visible = false;
   if (battle && e) {
     const s = project(_l.set(e.pos.x, e.y + e.mastH + 5, e.pos.z));
     const pad = 46, off = s.behind || s.x < pad || s.x > VW - pad || s.y < pad || s.y > VH - pad;
@@ -486,9 +496,18 @@ function updateHUD(dt) {
       tag.querySelector('.arrow').style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
     }
     tag.classList.toggle('off', off);
+    if (e !== tgtWas) { tgtWas = e; tgtFlash = 1; }
+    tgtFlash = Math.max(0, tgtFlash - dt * 1.4);
+    tag.classList.toggle('new', tgtFlash > 0.3);
+    const r = Math.max(e.spec.L * 0.62 + 9, sep(p, e) * 0.07); // wider far off, so it still reads
+    tgtMark.visible = e.active && !boardRing.visible;
+    if (tgtMark.visible) { tgtMark.position.set(e.pos.x, 1.4, e.pos.z); tgtMark.rotation.y = e.heading + G.t * 0.25; tgtMark.scale.setScalar(r * (1 + tgtFlash * 0.8)); }
+    tgtPoint.visible = off && e.active;
+    if (tgtPoint.visible) { const a = Math.atan2(e.pos.x - p.pos.x, e.pos.z - p.pos.z); tgtPoint.position.set(p.pos.x, 1.5, p.pos.z); tgtPoint.rotation.y = a - Math.PI / 2; tgtArrow.position.x = p.spec.L * 0.5 + 24; }
     tag.style.transform = `translate(-50%,-50%) translate(${x}px,${y}px)`;
   }
   updatePips(p, battle);
+  if (battle && e) { const tr = tag.getBoundingClientRect(); for (const s of G.ships) if (s.pip && s.pip.style.display !== 'none') { const r2 = s.pip.getBoundingClientRect(); if (r2.left < tr.right && r2.right > tr.left && r2.top < tr.bottom && r2.bottom > tr.top) s.pip.style.display = 'none'; } } // her label wins
   if (G.tipT > 0 && (G.tipT -= dt) <= 0) $('ammoTip').textContent = '';
   if (++hudTick % 4) return;
   setBars('p', p);
@@ -902,7 +921,7 @@ function frame(dt) {
   worldView.updateStreaks(dt, home ? harbor.focus : p.pos);
   worldView.updateFeatures(dt, home ? harbor.focus : p.pos);
   if (now === 'battle' || now === 'boarding' || now === 'ending') { updateHUD(dt); HUD.frame(hudTick, dt); }
-  else { for (const s of G.ships) if (s.arcs) s.arcs.grp.visible = false; windRing.visible = boardRing.visible = false; $('rigTag').classList.remove('on'); if ($('pips').firstChild) updatePips(p, false); }
+  else { for (const s of G.ships) if (s.arcs) s.arcs.grp.visible = false; windRing.visible = boardRing.visible = tgtMark.visible = tgtPoint.visible = false; $('rigTag').classList.remove('on'); if ($('pips').firstChild) updatePips(p, false); }
   if (now === 'boarding') updateMelee();
   if (now === 'port') updatePortUI();
   updateFloaters(dt);
