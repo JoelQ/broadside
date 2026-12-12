@@ -45,8 +45,8 @@ export const HULLS = {
   galliot: {
     cls: 'Galliot', kit: 'galley', value: 300, L: 27, B: 4.8, D: 1.4, masts: 1, sailsPerMast: 2, castle: false, rigScale: 0.8, rig: 'lateen',
     hull: 145, sails: 60, crew: 85, melee: 0.8, guns: 0, speed: 11, turn: 0.7, reload: 7, cal: 0, arc: 0.55, point: 0.15, windage: 0.65, grip: 0.65,
-    bow: { n: 1, cal: 1, arc: 0.24, main: true }, oars: 12.5, rowers: 50, grapple: 1.7,
-    role: 'A small, quick galley under oars: one good gun in the bow and a crowd of men behind it.',
+    bow: { n: 1, cal: 1, arc: 0.24, main: true }, oars: 12.5, rowers: 50, grapple: 1.7, sprint: 1.15, drain: 0.6,
+    role: 'A small, quick galley under oars: one good gun in the bow and a crowd of men behind it. Light enough that her oarsmen sprint faster and longer than any other.',
     ai: { range: 110, plan: 'round', boarder: true, boardAt: 1.3, battleSail: false, bowOn: true },
   },
 };

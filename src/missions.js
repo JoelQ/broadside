@@ -221,7 +221,7 @@ const calm = {
       player: { x: 0, z: 0, h: 0, speed: 0 },
       ships: [
         { id: 'g1', spec: shipSpec('galley', c.foe, c.names.galley1, 'line'), side: 1, x: -260, z: 430, h: PI - 0.5, o: { hull: 0.8 } }, // four-fifths of her hull: the calm was balanced on a lighter galley
-        { id: 'g2', spec: shipSpec('galliot', c.foe, c.names.galley2, 'poor'), side: 1, x: 280, z: 400, h: PI + 0.5 },
+        { id: 'g2', spec: shipSpec('galliot', c.foe, c.names.galley2, 'poor'), side: 1, x: 280, z: 400, h: PI + 0.5, o: { crew: 0.5 } }, // short-handed: her sprint would otherwise carry her aboard a ship lying still
       ],
       objective: () => { const S = c.S; if (!S) return ''; return S.flag.breeze ? (galleysDone(S) ? 'The galleys are done with. Finish the tall ship, or slip away upwind to the north' : 'The breeze has brought one of their sailing ships. Deal with the galleys; then finish her or slip away upwind') : galleysDone(S) ? 'The galleys are beaten, but the calm holds. Wait for the wind, and whatever it brings' : S.t > 95 ? 'Wind is coming from the north-east. Hold on' : 'No wind, and two galleys coming out under oars: live through the calm until the wind comes'; },
       tip: 'Without wind a sailing ship barely steers. G drops anchor: she holds still, her guns steady, and a spring on the cable lets A and D haul her broadside round.',

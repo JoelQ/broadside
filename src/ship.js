@@ -33,6 +33,7 @@ export const HANDLING = {
 export const OARS = {
   stroke: [0.25, 0, 0.55], // share of her oar speed, for back water, hold, row ahead
   sprint: 1 / 0.55, // a sprint multiplies the stroke: ahead to her full oar speed, astern to 45% of it
+  // a hull may sprint harder (`sprint` in fleet.js multiplies this) or tire slower (`drain` multiplies OARS.drain)
   surge: 1.6, // how quickly oars gather way (per second, before mass): a stroke bites at once, unlike canvas
   drain: 0.065, // stamina spent per second sprinting (about 15 s from fresh)
   refill: 0.03, // stamina back per second doing anything else (about 33 s from empty to full)
@@ -178,7 +179,7 @@ export class Ship {
   oarSpeed(world) {
     const k = this.oar;
     if (!this.spec.oars || !k || this.spent) return 0;
-    const fresh = this.sprinting ? OARS.sprint * (0.75 + 0.25 * clamp(this.stamina / 0.4, 0, 1)) : 1; // a tiring crew pulls a slower sprint
+    const fresh = this.sprinting ? OARS.sprint * (this.spec.sprint || 1) * (0.75 + 0.25 * clamp(this.stamina / 0.4, 0, 1)) : 1; // a tiring crew pulls a slower sprint
     return this.spec.oars * OARS.stroke[k + 1] * Math.sign(k) * fresh * (0.3 + 0.7 * this.crewR) * clamp(1 - OARS.heavy * ((world.wind.base ?? world.wind.str ?? 1) - 1), 0.5, 1);
   }
   get stroke() { return this.spent ? 0 : this.oar; } // the stroke she is pulling: see OARS
@@ -230,7 +231,7 @@ export class Ship {
       if (sp.oars) {
         // sprinting spends the oarsmen; anything else gets their breath back. Spent, they stop until they have it
         const sprinting = !held && this.sprinting;
-        this.stamina = clamp(this.stamina + dt * (sprinting ? -OARS.drain : OARS.refill), 0, 1);
+        this.stamina = clamp(this.stamina + dt * (sprinting ? -OARS.drain * (sp.drain || 1) : OARS.refill), 0, 1);
         if (!this.spent && this.stamina <= 0 && sprinting) this.spent = true;
         else if (this.spent && this.stamina >= OARS.spent) this.spent = false;
       }
